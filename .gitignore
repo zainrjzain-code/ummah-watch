@@ -1,0 +1,17 @@
+# Environment secrets — NEVER commit to Git
+.env
+.env.local
+.env.*.local
+.vercel
+
+# Local databases & uploaded confidential KYB documents
+*.db
+*.sqlite
+*.sqlite3
+intake_uploads/
+
+# Python / OS artifacts
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
