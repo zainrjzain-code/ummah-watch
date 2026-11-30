@@ -5021,7 +5021,10 @@
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:5px;">${opts.map(([k, l]) =>
               `<button class="pill ${notifPref === k ? 'active' : ''}" style="padding:4px 9px;" onclick="setNotifPref('${k}')">${l}</button>`).join('')}</div>
-            <div id="notif-save-msg" class="mono" style="font-size:9px;color:var(--silver);margin-top:6px;"></div>`;
+            <div style="margin-top:8px;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <button class="btn btn-sm btn-outline" style="font-size:10.5px;padding:4px 9px;" onclick="sendTestNewsEmail()">Send Test Email</button>
+              <span id="notif-save-msg" class="mono" style="font-size:9px;color:var(--silver);"></span>
+            </div>`;
         }
       }
       const list = document.getElementById('notif-list');
@@ -5095,6 +5098,23 @@
       _ls.set('uw_notif_pref', notifPref);
       renderNotificationBell();
       saveUserAlertPrefs(notifPref, next);
+    }
+
+    async function sendTestNewsEmail() {
+      const msg = document.getElementById('notif-save-msg');
+      if (!currentUser) { openAuthModal('login'); return; }
+      if (msg) msg.textContent = 'Sending test email...';
+      try {
+        const res = await fetch('/api/alerts/test-email', { method: 'POST', credentials: 'same-origin' });
+        const data = await res.json();
+        if (res.ok) {
+          if (msg) msg.textContent = `Test email sent to ${data.sent_to}`;
+        } else {
+          if (msg) msg.textContent = data.error || 'Email service not configured yet.';
+        }
+      } catch {
+        if (msg) msg.textContent = 'Could not reach email service.';
+      }
     }
 
     function setNotifPref(pref) {

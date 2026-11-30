@@ -453,6 +453,45 @@ def validate_file_magic(raw: bytes, ext: str) -> bool:
     return False
 
 
+def send_news_alert_email(to_email: str, user_name: str, articles: list, is_test=False):
+    if not RESEND_API_KEY:
+        return False, "Email delivery (RESEND_API_KEY) is not configured yet on Vercel."
+    if not to_email:
+        return False, "Missing recipient email."
+    top = articles[:5]
+    lines = [
+        f"Salam {user_name or 'Reader'},",
+        "",
+        "This is a live test alert from UMMAH WATCH confirming your email news alerts are active." if is_test
+        else "Here are the latest verified Muslim-world & global impact headlines from UMMAH WATCH:",
+        "",
+    ]
+    for i, a in enumerate(top, 1):
+        lines.append(f"{i}. [{a.get('impact_type','direct').upper()}] {a.get('headline','')}")
+        lines.append(f"   Source: {a.get('publisher','')} | {a.get('url','')}")
+        lines.append("")
+    lines.append("Manage your alert preferences anytime at https://ummah-watch.vercel.app")
+    subject = "[UMMAH WATCH] Test News Alert — Email Delivery Active" if is_test else "[UMMAH WATCH] Daily Live Intelligence Briefing"
+    try:
+        req = urllib.request.Request(
+            "https://api.resend.com/emails",
+            data=json.dumps({
+                "from": "UMMAH WATCH <onboarding@resend.dev>",
+                "to": [to_email],
+                "subject": subject,
+                "text": "\n".join(lines),
+            }).encode("utf-8"),
+            headers={"Authorization": f"Bearer {RESEND_API_KEY}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            return resp.status in (200, 201), None
+    except urllib.error.HTTPError as e:
+        return False, f"Resend error ({e.code}): {e.read().decode('utf-8', errors='ignore')[:160]}"
+    except Exception as e:
+        return False, str(e)
+
+
 def send_owner_email_alert(rec: dict):
     if not (RESEND_API_KEY and OWNER_ALERT_EMAIL):
         return
@@ -1003,7 +1042,18 @@ class handler(BaseHTTPRequestHandler):
                 qs.get("category", ["all"])[0],
                 qs.get("q", [""])[0],
             )
-            self.send_json({"status": "ok", "meta": meta, "new_items": [], "count": len(articles), "articles": articles})
+            emails_sent = 0
+            # When triggered by Vercel Cron (?refresh=1) and Resend is configured, email subscribed users
+            if qs.get("refresh", ["0"])[0] == "1" and RESEND_API_KEY and articles:
+                for u in db_list_users():
+                    pref = (u.get("alert_pref") or "all").lower()
+                    if u.get("email_alerts_enabled") and pref != "off" and u.get("email"):
+                        matching = [a for a in articles if pref == "all" or a.get("impact_type") == pref]
+                        if matching:
+                            ok, _ = send_news_alert_email(u["email"], u.get("name", ""), matching, is_test=False)
+                            if ok:
+                                emails_sent += 1
+            self.send_json({"status": "ok", "meta": meta, "new_items": [], "count": len(articles), "articles": articles, "emails_dispatched": emails_sent})
             return
 
         if p == "/api/live/unhcr":
@@ -1121,6 +1171,19 @@ class handler(BaseHTTPRequestHandler):
             email_en = bool(body.get("email_alerts_enabled", pref != "off"))
             db_update_user_alerts(u["email"], pref, email_en)
             self.send_json({"status": "ok", "email": u["email"], "alert_pref": pref, "email_alerts_enabled": email_en})
+            return
+
+        if p == "/api/alerts/test-email":
+            u = self.current_user()
+            if not u:
+                self.send_json({"status": "error", "error": "Please sign in first to send a test email alert."}, 401)
+                return
+            _, articles = fetch_live_news("month", "all", "all", "")
+            ok, err = send_news_alert_email(u["email"], u.get("name", ""), articles, is_test=True)
+            if not ok:
+                self.send_json({"status": "error", "error": err or "Email delivery failed."}, 503)
+                return
+            self.send_json({"status": "ok", "sent_to": u["email"]})
             return
 
         if p == "/api/auth/logout":
