@@ -19,6 +19,7 @@ import os
 import re
 import secrets
 import sqlite3
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -27,6 +28,9 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sync_engine
 
 TMP_DB_PATH = "/tmp/ummah_watch_serverless.db"
 MAX_FILE_BYTES = 5 * 1024 * 1024
@@ -308,10 +312,18 @@ def init_tmp_db():
             iso3 TEXT PRIMARY KEY,
             condition TEXT NOT NULL,
             reason TEXT DEFAULT '',
+            source_url TEXT NOT NULL DEFAULT '',
+            source_date TEXT NOT NULL DEFAULT '',
             source TEXT NOT NULL DEFAULT 'admin',
             updated_at TEXT NOT NULL
         )"""
     )
+    ccols = [r[1] for r in conn.execute("PRAGMA table_info(country_conditions)").fetchall()]
+    if "source_url" not in ccols:
+        conn.execute("ALTER TABLE country_conditions ADD COLUMN source_url TEXT NOT NULL DEFAULT ''")
+    if "source_date" not in ccols:
+        conn.execute("ALTER TABLE country_conditions ADD COLUMN source_date TEXT NOT NULL DEFAULT ''")
+    sync_engine.init_sync_tables(TMP_DB_PATH)
     row = conn.execute("SELECT id FROM uw_users WHERE email = ?", (ADMIN_EMAIL,)).fetchone()
     if not row:
         conn.execute(
@@ -452,7 +464,7 @@ def db_list_country_conditions():
     return {r["iso3"]: r for r in rows}
 
 
-def db_set_country_condition(iso3: str, condition: str, reason: str = "", reset: bool = False):
+def db_set_country_condition(iso3: str, condition: str, reason: str = "", source_url: str = "", source_date: str = "", reset: bool = False):
     iso3 = iso3.strip().upper()[:3]
     if reset:
         if USE_SUPABASE:
@@ -466,7 +478,15 @@ def db_set_country_condition(iso3: str, condition: str, reason: str = "", reset:
         conn.commit()
         conn.close()
         return True
-    rec = {"iso3": iso3, "condition": condition, "reason": reason[:240], "source": "admin", "updated_at": now_iso()}
+    rec = {
+        "iso3": iso3,
+        "condition": condition,
+        "reason": reason[:240],
+        "source_url": source_url[:400],
+        "source_date": source_date[:40],
+        "source": "admin",
+        "updated_at": now_iso(),
+    }
     if USE_SUPABASE:
         try:
             sb_request("POST", "country_conditions", rec, {"Prefer": "resolution=merge-duplicates"})
@@ -475,8 +495,8 @@ def db_set_country_condition(iso3: str, condition: str, reason: str = "", reset:
     init_tmp_db()
     conn = sqlite3.connect(TMP_DB_PATH)
     conn.execute(
-        "INSERT OR REPLACE INTO country_conditions (iso3, condition, reason, source, updated_at) VALUES (?, ?, ?, 'admin', ?)",
-        (rec["iso3"], rec["condition"], rec["reason"], rec["updated_at"]),
+        "INSERT OR REPLACE INTO country_conditions (iso3, condition, reason, source_url, source_date, source, updated_at) VALUES (?, ?, ?, ?, ?, 'admin', ?)",
+        (rec["iso3"], rec["condition"], rec["reason"], rec["source_url"], rec["source_date"], rec["updated_at"]),
     )
     conn.commit()
     conn.close()
@@ -1188,6 +1208,126 @@ def fetch_openalex_live(year=2024):
         }
 
 
+def run_unified_sync(trigger_type="cron", send_emails=True) -> dict:
+    """
+    Centralized multi-source sync coordinator:
+    Fetches, validates, normalizes, deduplicates, diffs, logs audit history,
+    and dispatches branded HTML email alerts ONLY when genuinely new verified news arrives.
+    """
+    summary = {"trigger": trigger_type, "ran_at": now_iso(), "sources": {}, "emails_dispatched": 0}
+
+    # 1. News Wire Sync + New-Data Email Trigger
+    t0 = now_iso()
+    try:
+        meta, arts = fetch_live_news("month", "all", "all", "")
+        recs = [
+            {
+                "source_id": a["source_id"],
+                "stable_id": a["dedupe_hash"],
+                "source_name": a["publisher"],
+                "source_url": a["url"],
+                "publication_date": a["published_at"],
+                "payload": a,
+            }
+            for a in arts
+        ]
+        st = sync_engine.upsert_domain_records("news", recs, False, USE_SUPABASE, sb_request, TMP_DB_PATH)
+        emails_sent = 0
+        if send_emails and RESEND_API_KEY and st["inserted"] > 0:
+            notify_articles = st["new_items"][:5] or arts[:5]
+            notified_emails = set()
+            for u in db_list_users():
+                em = (u.get("email") or "").strip().lower()
+                pref = (u.get("alert_pref") or "all").lower()
+                if em and em not in notified_emails and u.get("email_alerts_enabled") and pref != "off":
+                    matched = [a for a in notify_articles if pref == "all" or a.get("impact_type") == pref]
+                    if matched:
+                        ok, _ = send_news_alert_email(em, u.get("name", ""), matched, is_test=False)
+                        if ok:
+                            emails_sent += 1
+                            notified_emails.add(em)
+            if OWNER_ALERT_EMAIL and OWNER_ALERT_EMAIL.lower() not in notified_emails:
+                ok, _ = send_news_alert_email(OWNER_ALERT_EMAIL, "Platform Admin", notify_articles, is_test=False)
+                if ok:
+                    emails_sent += 1
+        summary["emails_dispatched"] = emails_sent
+        all_ok = all(v.get("ok") for v in (meta.get("sources") or {}).values())
+        status = "ok" if all_ok else ("partial" if st["fetched"] > 0 else "failed")
+        sync_engine.record_sync_audit("news_wire", trigger_type, status, st, "", t0, emails_sent, USE_SUPABASE, sb_request, TMP_DB_PATH)
+        summary["sources"]["news_wire"] = {"status": status, **{k: st[k] for k in ("fetched", "inserted", "updated", "removed")}, "emails_sent": emails_sent}
+    except Exception as e:
+        sync_engine.record_sync_audit("news_wire", trigger_type, "failed", {}, str(e), t0, 0, USE_SUPABASE, sb_request, TMP_DB_PATH)
+        summary["sources"]["news_wire"] = {"status": "failed", "error": str(e)[:120]}
+
+    # 2. World Bank Sync
+    t0 = now_iso()
+    wb = fetch_worldbank_live()
+    if wb.get("status") == "live":
+        recs = [
+            {
+                "source_id": "worldbank",
+                "stable_id": iso,
+                "source_name": "World Bank WDI",
+                "source_url": row.get("verify_url", f"https://data.worldbank.org/country/{iso}"),
+                "publication_date": row.get("gdpYear") or row.get("popYear") or "",
+                "payload": row,
+            }
+            for iso, row in (wb.get("countries") or {}).items()
+        ]
+        st = sync_engine.upsert_domain_records("worldbank", recs, True, USE_SUPABASE, sb_request, TMP_DB_PATH)
+        sync_engine.record_sync_audit("worldbank", trigger_type, "ok", st, "", t0, 0, USE_SUPABASE, sb_request, TMP_DB_PATH)
+        summary["sources"]["worldbank"] = {"status": "ok", **{k: st[k] for k in ("fetched", "inserted", "updated", "removed")}}
+    else:
+        sync_engine.record_sync_audit("worldbank", trigger_type, "failed", {}, wb.get("error", "unavailable"), t0, 0, USE_SUPABASE, sb_request, TMP_DB_PATH)
+        summary["sources"]["worldbank"] = {"status": "failed", "error": wb.get("error", "unavailable")}
+
+    # 3. OpenAlex Sync
+    t0 = now_iso()
+    oa = fetch_openalex_live(2024)
+    if oa.get("status") == "live":
+        recs = [
+            {
+                "source_id": "openalex",
+                "stable_id": row["iso3"],
+                "source_name": "OpenAlex Scholarly Index",
+                "source_url": row["verify_url"],
+                "publication_date": str(oa.get("publication_year", 2024)),
+                "payload": row,
+            }
+            for row in (oa.get("countries") or [])
+        ]
+        st = sync_engine.upsert_domain_records("openalex", recs, True, USE_SUPABASE, sb_request, TMP_DB_PATH)
+        sync_engine.record_sync_audit("openalex", trigger_type, "ok", st, "", t0, 0, USE_SUPABASE, sb_request, TMP_DB_PATH)
+        summary["sources"]["openalex"] = {"status": "ok", **{k: st[k] for k in ("fetched", "inserted", "updated", "removed")}}
+    else:
+        sync_engine.record_sync_audit("openalex", trigger_type, "failed", {}, oa.get("error", "unavailable"), t0, 0, USE_SUPABASE, sb_request, TMP_DB_PATH)
+        summary["sources"]["openalex"] = {"status": "failed", "error": oa.get("error", "unavailable")}
+
+    # 4. UNHCR Sync
+    t0 = now_iso()
+    un = fetch_unhcr()
+    if un.get("status") == "live":
+        recs = [
+            {
+                "source_id": "unhcr",
+                "stable_id": iso,
+                "source_name": "UNHCR Refugee Data Finder",
+                "source_url": row["verify_url"],
+                "publication_date": str(row.get("year", "")),
+                "payload": row,
+            }
+            for iso, row in (un.get("by_iso") or {}).items()
+        ]
+        st = sync_engine.upsert_domain_records("unhcr", recs, False, USE_SUPABASE, sb_request, TMP_DB_PATH)
+        sync_engine.record_sync_audit("unhcr", trigger_type, "ok", st, "", t0, 0, USE_SUPABASE, sb_request, TMP_DB_PATH)
+        summary["sources"]["unhcr"] = {"status": "ok", **{k: st[k] for k in ("fetched", "inserted", "updated", "removed")}}
+    else:
+        sync_engine.record_sync_audit("unhcr", trigger_type, "failed", {}, un.get("error", "unavailable"), t0, 0, USE_SUPABASE, sb_request, TMP_DB_PATH)
+        summary["sources"]["unhcr"] = {"status": "failed", "error": un.get("error", "unavailable")}
+
+    return summary
+
+
 # ================= VERCEL SERVERLESS HTTP HANDLER =================
 class handler(BaseHTTPRequestHandler):
     def send_json(self, obj, status=200, extra_headers=None):
@@ -1430,6 +1570,25 @@ class handler(BaseHTTPRequestHandler):
             self.send_json(fetch_openalex_live(2024))
             return
 
+        if p == "/api/sync/status":
+            logs = sync_engine.get_recent_sync_logs(20, USE_SUPABASE, sb_request, TMP_DB_PATH)
+            last_ok = {
+                s: sync_engine.get_last_successful_sync(s, USE_SUPABASE, sb_request, TMP_DB_PATH)
+                for s in ("news_wire", "worldbank", "openalex", "unhcr")
+            }
+            self.send_json({"status": "ok", "last_successful_sync": last_ok, "recent_runs": logs})
+            return
+
+        if p == "/api/sync/run":
+            is_cron = bool(self.headers.get("x-vercel-cron"))
+            u = self.current_user()
+            if not is_cron and not (u and u.get("role") == "admin"):
+                self.send_json({"status": "error", "error": "Authorized Vercel Cron or Admin session required."}, 401)
+                return
+            res = run_unified_sync("cron" if is_cron else "admin", send_emails=True)
+            self.send_json({"status": "ok", "sync": res})
+            return
+
         if p == "/api/live/status":
             self.send_json({"status": "ok", "storage": "supabase" if USE_SUPABASE else "ephemeral_sqlite"})
             return
@@ -1610,6 +1769,14 @@ class handler(BaseHTTPRequestHandler):
             self.send_json({"status": "ok", "ref_id": ref_id, "new_status": new_status})
             return
 
+        if p == "/api/admin/sync/run":
+            if not self.require_admin():
+                return
+            body = self.read_json_body(16384) or {}
+            res = run_unified_sync("admin", send_emails=bool(body.get("notify", True)))
+            self.send_json({"status": "ok", "sync": res})
+            return
+
         if p == "/api/admin/country/condition":
             if not self.require_admin():
                 return
@@ -1621,14 +1788,33 @@ class handler(BaseHTTPRequestHandler):
             reset = bool(body.get("reset", False))
             cond = (body.get("condition") or "").strip().upper()
             reason = (body.get("reason") or "").strip()[:240]
+            source_url = (body.get("source_url") or "").strip()[:400]
+            source_date = (body.get("source_date") or "").strip()[:40]
             if len(iso3) != 3 or not iso3.isalpha():
                 self.send_json({"status": "error", "error": "Valid 3-letter ISO3 country code required."}, 400)
                 return
-            if not reset and cond not in ("CRITICAL", "SEVERE", "ELEVATED", "STABLE"):
-                self.send_json({"status": "error", "error": "Condition must be CRITICAL, SEVERE, ELEVATED, or STABLE."}, 400)
-                return
-            db_set_country_condition(iso3, cond, reason, reset=reset)
-            self.send_json({"status": "ok", "iso3": iso3, "condition": (None if reset else cond), "reset": reset})
+            if not reset:
+                if cond not in ("CRITICAL", "SEVERE", "ELEVATED", "STABLE"):
+                    self.send_json({"status": "error", "error": "Condition must be CRITICAL, SEVERE, ELEVATED, or STABLE."}, 400)
+                    return
+                if not source_url.startswith("https://") or not source_date:
+                    self.send_json({"status": "error", "error": "Manual factual updates require a verified https:// source_url and source_date (YYYY-MM-DD)."}, 400)
+                    return
+            t0 = now_iso()
+            db_set_country_condition(iso3, cond, reason, source_url=source_url, source_date=source_date, reset=reset)
+            sync_engine.record_sync_audit(
+                "manual_override",
+                "admin",
+                "ok",
+                {"fetched": 1, "inserted": 0, "updated": (0 if reset else 1), "removed": (1 if reset else 0)},
+                f"{iso3} -> {'RESET' if reset else cond} ({source_date})",
+                t0,
+                0,
+                USE_SUPABASE,
+                sb_request,
+                TMP_DB_PATH,
+            )
+            self.send_json({"status": "ok", "iso3": iso3, "condition": (None if reset else cond), "source_url": source_url, "source_date": source_date, "reset": reset})
             return
 
         self.send_json({"status": "error", "error": "Unknown endpoint"}, 404)

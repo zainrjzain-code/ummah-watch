@@ -4974,13 +4974,28 @@
               </div>`).join('')}
           </div>
 
-          <!-- Live Country Condition Override Control (Cascades Live Across Globe, Data & Profiles) -->
+          <!-- Automated Data Pipeline & Sync Audit Log -->
+          <div class="cp-card" style="display:grid;gap:12px;">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding-bottom:10px;border-bottom:1px solid var(--hairline);">
+              <div>
+                <h2 class="display" style="margin:0;font-size:20px;color:var(--white);">Automated Data Pipeline &amp; Sync Audit Log</h2>
+                <span class="mono" style="font-size:9.5px;color:var(--silver);">News Wire (6 RSS) &middot; World Bank &middot; OpenAlex &middot; UNHCR &middot; Auto-Emails on New Verified Items</span>
+              </div>
+              <button id="btn-adm-full-sync" class="btn btn-sm btn-gold" onclick="adminRunFullSync()">Run Full Sync Now</button>
+            </div>
+            <div id="adm-sync-msg" class="mono" style="font-size:10px;color:var(--gold-bright);"></div>
+            <div id="adm-sync-log-box" class="table-scroll-wrap" style="margin-top:0;">
+              <div style="padding:12px;font-size:12px;color:var(--silver);">Loading sync audit history...</div>
+            </div>
+          </div>
+
+          <!-- Live Country Condition Override Control (Requires Citation URL + Source Date) -->
           <div class="cp-card" style="display:grid;gap:12px;">
             <div>
-              <h2 class="display" style="margin:0;font-size:20px;color:var(--white);">Live Country Condition Control</h2>
-              <span class="mono" style="font-size:9.5px;color:var(--silver);">Changes cascade immediately across the 3D Globe, Watchlist, Data Matrix &amp; Country Profiles</span>
+              <h2 class="display" style="margin:0;font-size:20px;color:var(--white);">Manual Country Condition Control (Citation Required)</h2>
+              <span class="mono" style="font-size:9.5px;color:var(--silver);">Updates cascade across 3D Globe, Watchlist, Data Matrix &amp; Country Profiles. Source URL &amp; Date required.</span>
             </div>
-            <div style="display:grid;grid-template-columns:1.2fr 0.9fr 1.4fr auto auto;gap:8px;align-items:center;">
+            <div style="display:grid;grid-template-columns:1fr 0.7fr 1.2fr 0.8fr;gap:8px;align-items:center;">
               <select id="adm-cond-iso" class="sup-select">
                 ${(window.UMMAH_COUNTRIES || []).slice().sort((a,b)=>a.name.localeCompare(b.name)).map(c => `<option value="${c.iso3}">${escHtml(c.name)} (${c.condition})</option>`).join('')}
               </select>
@@ -4990,9 +5005,13 @@
                 <option value="ELEVATED">ELEVATED</option>
                 <option value="STABLE">STABLE</option>
               </select>
-              <input id="adm-cond-reason" class="sup-input" type="text" placeholder="Reason / source note (optional)" />
-              <button class="btn btn-sm btn-gold" onclick="adminUpdateCountryCondition(false)">Apply Live</button>
-              <button class="btn btn-sm btn-outline" onclick="adminUpdateCountryCondition(true)">Reset</button>
+              <input id="adm-cond-url" class="sup-input ltr" type="url" placeholder="Verified source URL (https://...)" />
+              <input id="adm-cond-date" class="sup-input ltr" type="date" value="${new Date().toISOString().slice(0,10)}" />
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+              <input id="adm-cond-reason" class="sup-input" style="flex:1;min-width:220px;" type="text" placeholder="Short factual summary / justification" />
+              <button class="btn btn-sm btn-gold" onclick="adminUpdateCountryCondition(false)">Apply Cited Update</button>
+              <button class="btn btn-sm btn-outline" onclick="adminUpdateCountryCondition(true)">Reset to Auto</button>
             </div>
             <div id="adm-cond-msg" class="mono" style="font-size:10px;color:var(--silver);"></div>
           </div>
@@ -5015,8 +5034,67 @@
               </table>
             </div>
           </div>`;
+        loadAdminSyncLog();
       } catch {
         stage.innerHTML = `<div class="cp-card" style="color:var(--crimson-bright);font-size:13px;">Could not load Admin Panel. Ensure server is running.</div>`;
+      }
+    }
+
+    async function loadAdminSyncLog() {
+      const box = document.getElementById('adm-sync-log-box');
+      if (!box) return;
+      try {
+        const res = await fetch('/api/sync/status', { cache: 'no-store' });
+        const data = await res.json();
+        const runs = data.recent_runs || [];
+        if (!runs.length) {
+          box.innerHTML = `<div style="padding:12px;font-size:12px;color:var(--silver);">No sync runs logged yet. Click "Run Full Sync Now" to execute and record all 4 connectors.</div>`;
+          return;
+        }
+        box.innerHTML = `
+          <table class="data-matrix" style="min-width:620px;">
+            <thead><tr><th>Source</th><th>Trigger</th><th>Status</th><th>Fetched</th><th>New</th><th>Updated</th><th>Emails</th><th>Finished</th></tr></thead>
+            <tbody>
+              ${runs.slice(0, 12).map(r => `
+                <tr>
+                  <td class="mono ltr" style="color:var(--white);">${escHtml(r.source_id)}</td>
+                  <td class="mono" style="color:var(--silver);">${escHtml(r.trigger_type)}</td>
+                  <td><span class="admin-status-pill ${r.status === 'ok' ? 'st-VERIFIED' : r.status === 'failed' ? 'st-REJECTED' : 'st-PENDING'}">${escHtml(r.status)}</span></td>
+                  <td class="mono ltr">${r.fetched_count ?? 0}</td>
+                  <td class="mono ltr" style="color:var(--gold-bright);">${r.inserted_count ?? 0}</td>
+                  <td class="mono ltr">${r.updated_count ?? 0}</td>
+                  <td class="mono ltr">${r.emails_sent ?? 0}</td>
+                  <td class="mono ltr" style="color:var(--silver);">${new Date(r.finished_at).toLocaleString()}</td>
+                </tr>`).join('')}
+            </tbody>
+          </table>`;
+      } catch {
+        box.innerHTML = `<div style="padding:12px;font-size:12px;color:var(--silver);">Sync audit log unavailable.</div>`;
+      }
+    }
+
+    async function adminRunFullSync() {
+      const btn = document.getElementById('btn-adm-full-sync');
+      const msg = document.getElementById('adm-sync-msg');
+      if (btn) btn.disabled = true;
+      if (msg) msg.textContent = 'Running full multi-source sync (News, World Bank, OpenAlex, UNHCR)...';
+      try {
+        const res = await fetch('/api/admin/sync/run', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ notify: true })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Sync failed');
+        const s = data.sync || {};
+        if (msg) msg.textContent = `Sync complete (${new Date(s.ran_at).toLocaleTimeString()}) · Emails dispatched: ${s.emails_dispatched ?? 0}`;
+        await Promise.all([loadLiveNews(false, true), loadLiveWorldBank(), loadLiveOpenAlex(), loadLiveUnhcr(), loadLiveConditions()]);
+        loadAdminSyncLog();
+      } catch (err) {
+        if (msg) msg.textContent = err.message || 'Sync failed.';
+      } finally {
+        if (btn) btn.disabled = false;
       }
     }
 
@@ -5077,20 +5155,26 @@
       const iso3 = document.getElementById('adm-cond-iso')?.value;
       const condition = document.getElementById('adm-cond-tier')?.value;
       const reason = document.getElementById('adm-cond-reason')?.value.trim() || '';
+      const source_url = document.getElementById('adm-cond-url')?.value.trim() || '';
+      const source_date = document.getElementById('adm-cond-date')?.value.trim() || '';
       const msg = document.getElementById('adm-cond-msg');
       if (!iso3) return;
+      if (!reset && (!source_url.startsWith('https://') || !source_date)) {
+        if (msg) msg.textContent = 'Citation required: enter a verified https:// source URL and date before publishing.';
+        return;
+      }
       if (msg) msg.textContent = 'Updating live condition...';
       try {
         const res = await fetch('/api/admin/country/condition', {
           method: 'POST',
           credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ iso3, condition, reason, reset })
+          body: JSON.stringify({ iso3, condition, reason, source_url, source_date, reset })
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Update failed');
         await loadLiveConditions();
-        if (msg) msg.textContent = reset ? `${iso3} reset to automatic baseline across Globe, Data & Profiles.` : `${iso3} updated to ${condition} live across Globe, Data & Profiles.`;
+        if (msg) msg.textContent = reset ? `${iso3} reset to automatic baseline across Globe, Data & Profiles.` : `${iso3} updated to ${condition} (cited ${source_date}) live across Globe, Data & Profiles.`;
         renderAdminPanel();
       } catch (err) {
         if (msg) msg.textContent = err.message || 'Could not update condition.';

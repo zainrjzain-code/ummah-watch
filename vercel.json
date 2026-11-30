@@ -3,7 +3,7 @@
   "version": 2,
   "crons": [
     {
-      "path": "/api/live/news?refresh=1",
+      "path": "/api/sync/run",
       "schedule": "0 6 * * *"
     }
   ],
