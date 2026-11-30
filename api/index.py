@@ -536,7 +536,7 @@ def send_news_alert_email(to_email: str, user_name: str, articles: list, is_test
                 "subject": subject,
                 "text": "\n".join(lines),
             }).encode("utf-8"),
-            headers={"Authorization": f"Bearer {RESEND_API_KEY}", "Content-Type": "application/json"},
+            headers={"Authorization": f"Bearer {RESEND_API_KEY}", "Content-Type": "application/json", "User-Agent": "UmmahWatch/1.0"},
             method="POST",
         )
         with urllib.request.urlopen(req, timeout=8) as resp:
@@ -570,7 +570,7 @@ def send_owner_email_alert(rec: dict):
                 "subject": subject,
                 "text": body_text,
             }).encode("utf-8"),
-            headers={"Authorization": f"Bearer {RESEND_API_KEY}", "Content-Type": "application/json"},
+            headers={"Authorization": f"Bearer {RESEND_API_KEY}", "Content-Type": "application/json", "User-Agent": "UmmahWatch/1.0"},
             method="POST",
         )
         urllib.request.urlopen(req, timeout=5)
