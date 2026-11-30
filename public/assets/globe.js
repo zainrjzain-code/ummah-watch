@@ -145,6 +145,14 @@ class UmmahObservatoryGlobe {
     }
   }
 
+  syncConditions() {
+    for (const f of this.features) {
+      const reg = this.countriesByIso.get(f.iso);
+      const crisis = this.crisesByIso.get(f.iso);
+      f.condition = reg ? reg.condition : (crisis ? crisis.severity : (f.isMajority ? 'STABLE' : null));
+    }
+  }
+
   extractRings(geom) {
     const rings = [];
     if (!geom) return rings;

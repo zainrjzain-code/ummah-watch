@@ -4939,6 +4939,29 @@
               </div>`).join('')}
           </div>
 
+          <!-- Live Country Condition Override Control (Cascades Live Across Globe, Data & Profiles) -->
+          <div class="cp-card" style="display:grid;gap:12px;">
+            <div>
+              <h2 class="display" style="margin:0;font-size:20px;color:var(--white);">Live Country Condition Control</h2>
+              <span class="mono" style="font-size:9.5px;color:var(--silver);">Changes cascade immediately across the 3D Globe, Watchlist, Data Matrix &amp; Country Profiles</span>
+            </div>
+            <div style="display:grid;grid-template-columns:1.2fr 0.9fr 1.4fr auto auto;gap:8px;align-items:center;">
+              <select id="adm-cond-iso" class="sup-select">
+                ${(window.UMMAH_COUNTRIES || []).slice().sort((a,b)=>a.name.localeCompare(b.name)).map(c => `<option value="${c.iso3}">${escHtml(c.name)} (${c.condition})</option>`).join('')}
+              </select>
+              <select id="adm-cond-tier" class="sup-select">
+                <option value="CRITICAL">CRITICAL</option>
+                <option value="SEVERE">SEVERE</option>
+                <option value="ELEVATED">ELEVATED</option>
+                <option value="STABLE">STABLE</option>
+              </select>
+              <input id="adm-cond-reason" class="sup-input" type="text" placeholder="Reason / source note (optional)" />
+              <button class="btn btn-sm btn-gold" onclick="adminUpdateCountryCondition(false)">Apply Live</button>
+              <button class="btn btn-sm btn-outline" onclick="adminUpdateCountryCondition(true)">Reset</button>
+            </div>
+            <div id="adm-cond-msg" class="mono" style="font-size:10px;color:var(--silver);"></div>
+          </div>
+
           <!-- Registered Users Directory -->
           <div class="cp-card" style="display:grid;gap:10px;">
             <h2 class="display" style="margin:0;font-size:20px;color:var(--white);">Registered Accounts (${users.length})</h2>
@@ -4979,7 +5002,64 @@
 
     async function adminSyncNews() {
       await loadLiveNews(true, true);
+      await loadLiveConditions();
       renderAdminPanel();
+    }
+
+    const BASELINE_COUNTRY_CONDITIONS = new Map();
+    function ensureBaselineConditions() {
+      if (BASELINE_COUNTRY_CONDITIONS.size) return;
+      for (const c of (window.UMMAH_COUNTRIES || [])) BASELINE_COUNTRY_CONDITIONS.set(c.iso3, c.condition);
+    }
+
+    async function loadLiveConditions() {
+      ensureBaselineConditions();
+      try {
+        const res = await fetch('/api/live/conditions', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        const overrides = data.overrides || {};
+        for (const c of (window.UMMAH_COUNTRIES || [])) {
+          const ov = overrides[c.iso3];
+          c.condition = ov ? ov.condition : (BASELINE_COUNTRY_CONDITIONS.get(c.iso3) || c.condition);
+          if (ov && ov.reason) c.liveOverrideReason = ov.reason;
+          else delete c.liveOverrideReason;
+        }
+        for (const cr of (window.UMMAH_CRISES || [])) {
+          const ov = overrides[cr.iso3];
+          if (ov && ov.condition) cr.severity = ov.condition;
+        }
+        if (globeInstance && typeof globeInstance.syncConditions === 'function') globeInstance.syncConditions();
+        renderWatchlist();
+        renderGlobeInspector(inspectedGlobeIso);
+        if (currentTab === 'data') renderDataDesk();
+        if (currentTab === 'countries') { renderCountryDirectory(); renderCountryProfileStage(); }
+        if (currentTab === 'crises') { renderUmmahIssues(); renderCrisesList(); }
+      } catch {}
+    }
+
+    async function adminUpdateCountryCondition(reset) {
+      const iso3 = document.getElementById('adm-cond-iso')?.value;
+      const condition = document.getElementById('adm-cond-tier')?.value;
+      const reason = document.getElementById('adm-cond-reason')?.value.trim() || '';
+      const msg = document.getElementById('adm-cond-msg');
+      if (!iso3) return;
+      if (msg) msg.textContent = 'Updating live condition...';
+      try {
+        const res = await fetch('/api/admin/country/condition', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ iso3, condition, reason, reset })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Update failed');
+        await loadLiveConditions();
+        if (msg) msg.textContent = reset ? `${iso3} reset to automatic baseline across Globe, Data & Profiles.` : `${iso3} updated to ${condition} live across Globe, Data & Profiles.`;
+        renderAdminPanel();
+      } catch (err) {
+        if (msg) msg.textContent = err.message || 'Could not update condition.';
+      }
     }
 
     /* ================= LIVE NOTIFICATION CENTER (USER-LINKED) ================= */
@@ -5321,8 +5401,9 @@
       });
 
       loadLiveUnhcr();
+      loadLiveConditions();
       loadLiveNews(false, true);
-      setInterval(() => loadLiveNews(true, true), 5 * 60 * 1000);
+      setInterval(() => { loadLiveNews(true, true); loadLiveConditions(); }, 5 * 60 * 1000);
     });
   </script>
 </body>

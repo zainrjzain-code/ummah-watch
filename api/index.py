@@ -301,6 +301,15 @@ def init_tmp_db():
             retrieved_at TEXT NOT NULL
         )"""
     )
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS country_conditions (
+            iso3 TEXT PRIMARY KEY,
+            condition TEXT NOT NULL,
+            reason TEXT DEFAULT '',
+            source TEXT NOT NULL DEFAULT 'admin',
+            updated_at TEXT NOT NULL
+        )"""
+    )
     row = conn.execute("SELECT id FROM uw_users WHERE email = ?", (ADMIN_EMAIL,)).fetchone()
     if not row:
         conn.execute(
@@ -424,6 +433,52 @@ def db_upsert_oauth_user(email_addr: str, name: str):
     uid = cur.lastrowid or 1
     conn.close()
     return {"id": uid, "email": rec["email"], "name": rec["name"], "role": rec["role"], "alert_pref": "all", "email_alerts_enabled": True}
+
+
+def db_list_country_conditions():
+    if USE_SUPABASE:
+        try:
+            rows = sb_request("GET", "country_conditions?select=*")
+            return {r["iso3"]: r for r in rows}
+        except Exception:
+            pass
+    init_tmp_db()
+    conn = sqlite3.connect(TMP_DB_PATH)
+    conn.row_factory = sqlite3.Row
+    rows = [dict(r) for r in conn.execute("SELECT * FROM country_conditions").fetchall()]
+    conn.close()
+    return {r["iso3"]: r for r in rows}
+
+
+def db_set_country_condition(iso3: str, condition: str, reason: str = "", reset: bool = False):
+    iso3 = iso3.strip().upper()[:3]
+    if reset:
+        if USE_SUPABASE:
+            try:
+                sb_request("DELETE", f"country_conditions?iso3=eq.{urllib.parse.quote(iso3)}")
+            except Exception:
+                pass
+        init_tmp_db()
+        conn = sqlite3.connect(TMP_DB_PATH)
+        conn.execute("DELETE FROM country_conditions WHERE iso3 = ?", (iso3,))
+        conn.commit()
+        conn.close()
+        return True
+    rec = {"iso3": iso3, "condition": condition, "reason": reason[:240], "source": "admin", "updated_at": now_iso()}
+    if USE_SUPABASE:
+        try:
+            sb_request("POST", "country_conditions", rec, {"Prefer": "resolution=merge-duplicates"})
+        except Exception:
+            pass
+    init_tmp_db()
+    conn = sqlite3.connect(TMP_DB_PATH)
+    conn.execute(
+        "INSERT OR REPLACE INTO country_conditions (iso3, condition, reason, source, updated_at) VALUES (?, ?, ?, 'admin', ?)",
+        (rec["iso3"], rec["condition"], rec["reason"], rec["updated_at"]),
+    )
+    conn.commit()
+    conn.close()
+    return True
 
 
 def db_list_users():
@@ -1064,6 +1119,26 @@ class handler(BaseHTTPRequestHandler):
             self.send_json({"status": "ok", "storage": "supabase" if USE_SUPABASE else "ephemeral_sqlite"})
             return
 
+        if p == "/api/live/conditions":
+            overrides = db_list_country_conditions()
+            # Compute real-time breaking-news signal counts per ISO3
+            live_signals = {}
+            try:
+                _, arts = fetch_live_news("24h", "direct", "all", "")
+                for a in arts:
+                    for iso in (a.get("affected_isos") or []):
+                        if iso and iso != "GLO":
+                            live_signals[iso] = live_signals.get(iso, 0) + 1
+            except Exception:
+                pass
+            self.send_json({
+                "status": "ok",
+                "overrides": overrides,
+                "live_24h_signals": live_signals,
+                "updated_at": now_iso(),
+            })
+            return
+
         self.send_json({"status": "error", "error": "Not found"}, 404)
 
     def do_POST(self):
@@ -1218,6 +1293,27 @@ class handler(BaseHTTPRequestHandler):
                 self.send_json({"status": "error", "error": "Submission reference not found."}, 404)
                 return
             self.send_json({"status": "ok", "ref_id": ref_id, "new_status": new_status})
+            return
+
+        if p == "/api/admin/country/condition":
+            if not self.require_admin():
+                return
+            body = self.read_json_body(16384)
+            if not body:
+                self.send_json({"status": "error", "error": "Invalid payload."}, 400)
+                return
+            iso3 = (body.get("iso3") or "").strip().upper()
+            reset = bool(body.get("reset", False))
+            cond = (body.get("condition") or "").strip().upper()
+            reason = (body.get("reason") or "").strip()[:240]
+            if len(iso3) != 3 or not iso3.isalpha():
+                self.send_json({"status": "error", "error": "Valid 3-letter ISO3 country code required."}, 400)
+                return
+            if not reset and cond not in ("CRITICAL", "SEVERE", "ELEVATED", "STABLE"):
+                self.send_json({"status": "error", "error": "Condition must be CRITICAL, SEVERE, ELEVATED, or STABLE."}, 400)
+                return
+            db_set_country_condition(iso3, cond, reason, reset=reset)
+            self.send_json({"status": "ok", "iso3": iso3, "condition": (None if reset else cond), "reset": reset})
             return
 
         self.send_json({"status": "error", "error": "Unknown endpoint"}, 404)

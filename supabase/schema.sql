@@ -53,8 +53,18 @@ CREATE TABLE IF NOT EXISTS public.intake_submissions (
 CREATE INDEX IF NOT EXISTS idx_intake_created ON public.intake_submissions (created_at DESC);
 ALTER TABLE public.intake_submissions ENABLE ROW LEVEL SECURITY;
 
+CREATE TABLE IF NOT EXISTS public.country_conditions (
+  iso3 TEXT PRIMARY KEY,
+  condition TEXT NOT NULL CHECK (condition IN ('CRITICAL', 'SEVERE', 'ELEVATED', 'STABLE')),
+  reason TEXT DEFAULT '',
+  source TEXT NOT NULL DEFAULT 'admin',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+ALTER TABLE public.country_conditions ENABLE ROW LEVEL SECURITY;
+
 -- Grant service_role privileges for server-side Vercel API (sb_secret key)
 GRANT USAGE ON SCHEMA public TO service_role;
 GRANT ALL ON TABLE public.uw_users TO service_role;
 GRANT ALL ON TABLE public.intake_submissions TO service_role;
+GRANT ALL ON TABLE public.country_conditions TO service_role;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO service_role;
