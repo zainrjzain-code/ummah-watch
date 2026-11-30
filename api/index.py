@@ -520,129 +520,139 @@ def esc_html(v: str) -> str:
 
 def build_news_email_html(user_name: str, articles: list, is_test=False) -> str:
     app_url = "https://ummah-watch.vercel.app"
+    logo_url = f"{app_url}/assets/email-logo.png"
     date_str = datetime.now(timezone.utc).strftime("%B %d, %Y")
-    kicker = "ALERT VERIFICATION" if is_test else "DAILY INTELLIGENCE BRIEFING"
-    headline_title = (
-        "Your UMMAH WATCH News Alerts Are Active"
-        if is_test
-        else "Today’s Verified Muslim-World &amp; Global Briefing"
-    )
-    intro = (
-        f"Assalamu Alaikum {esc_html(user_name or 'Reader')}, this confirms your personal news alerts are active. Here are the latest verified developments from our live international wire:"
-        if is_test
-        else f"Assalamu Alaikum {esc_html(user_name or 'Reader')}, here are the top verified developments directly and indirectly impacting the Muslim world today:"
+    top = articles[:5]
+    lead = top[0] if top else None
+    rest = top[1:] if len(top) > 1 else []
+    preheader = esc_html(
+        (lead.get("headline") if lead else "Verified Muslim-world & global intelligence briefing.")[:120]
     )
 
-    cards_html = []
-    for a in articles[:5]:
-        imp = (a.get("impact_type") or "direct").upper()
-        imp_bg = "#261519" if imp == "DIRECT" else "#171A21"
-        imp_fg = "#D4848C" if imp == "DIRECT" else "#D6BC88"
-        title = esc_html(a.get("headline", ""))
-        pub = esc_html(a.get("publisher", "International Wire"))
+    lead_html = ""
+    if lead:
+        l_imp = "Direct Impact" if (lead.get("impact_type") or "direct") == "direct" else "Global Ripple"
+        l_country = esc_html(lead.get("primary_country", "Global"))
+        l_pub = esc_html(lead.get("publisher", "International Wire"))
+        l_title = esc_html(lead.get("headline", ""))
+        l_sum = esc_html((lead.get("summary") or lead.get("impact_explanation") or "")[:240])
+        l_url = esc_html(lead.get("url") or app_url)
+        lead_html = f"""
+          <tr>
+            <td style="padding:28px 36px 24px;border-bottom:1px solid #E4E4E7;">
+              <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:11px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:#991B1B;margin-bottom:8px;">
+                {l_imp} &nbsp;&middot;&nbsp; <span style="color:#71717A;font-weight:500;">{l_country} &middot; {l_pub}</span>
+              </div>
+              <a href="{l_url}" target="_blank" style="display:block;font-family:Georgia,'Times New Roman',serif;font-size:23px;font-weight:700;line-height:1.28;color:#111827;text-decoration:none;margin-bottom:10px;">{l_title}</a>
+              <p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:14.5px;line-height:1.62;color:#3F3F46;">{l_sum}</p>
+              <a href="{l_url}" target="_blank" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:13px;font-weight:600;color:#111827;text-decoration:underline;">Read full report &rarr;</a>
+            </td>
+          </tr>"""
+
+    items_html = []
+    for idx, a in enumerate(rest):
+        imp_lbl = "Direct" if (a.get("impact_type") or "direct") == "direct" else "Global"
         country = esc_html(a.get("primary_country", "Global"))
-        why = esc_html((a.get("impact_explanation") or a.get("summary") or "")[:180])
+        pub = esc_html(a.get("publisher", "International Wire"))
+        title = esc_html(a.get("headline", ""))
+        why = esc_html((a.get("impact_explanation") or a.get("summary") or "")[:175])
         url = esc_html(a.get("url") or app_url)
-        cards_html.append(
-            f"""
-            <tr>
-              <td style="padding:18px 22px;background:#111318;border:1px solid #222630;border-radius:4px;">
-                <table width="100%" cellpadding="0" cellspacing="0" border="0">
-                  <tr>
-                    <td>
-                      <span style="display:inline-block;padding:2px 8px;background:{imp_bg};color:{imp_fg};font-family:'Courier New',monospace;font-size:10px;letter-spacing:0.08em;border-radius:2px;font-weight:700;">{imp} IMPACT</span>
-                      <span style="font-family:'Courier New',monospace;font-size:10px;color:#8E939E;margin-left:8px;">{country} &middot; {pub}</span>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td style="padding-top:8px;">
-                      <a href="{url}" target="_blank" style="color:#F5F4F0;font-family:Georgia,'Times New Roman',serif;font-size:18px;font-weight:600;line-height:1.35;text-decoration:none;">{title}</a>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td style="padding-top:6px;color:#B9BDC7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:13px;line-height:1.55;">{why}</td>
-                  </tr>
-                  <tr>
-                    <td style="padding-top:10px;">
-                      <a href="{url}" target="_blank" style="color:#C2A46B;font-family:'Courier New',monospace;font-size:11px;text-decoration:none;font-weight:600;">Read verified source &rarr;</a>
-                    </td>
-                  </tr>
-                </table>
-              </td>
-            </tr>
-            <tr><td style="height:12px;"></td></tr>
-            """
-        )
+        border_css = "border-bottom:1px solid #E4E4E7;" if idx < len(rest) - 1 else ""
+        items_html.append(f"""
+          <tr>
+            <td style="padding:18px 0;{border_css}">
+              <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:11px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#71717A;margin-bottom:5px;">
+                {imp_lbl} &middot; {country} &middot; {pub}
+              </div>
+              <a href="{url}" target="_blank" style="display:block;font-family:Georgia,'Times New Roman',serif;font-size:17px;font-weight:700;line-height:1.35;color:#111827;text-decoration:none;margin-bottom:6px;">{title}</a>
+              <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:13.5px;line-height:1.58;color:#52525B;">{why}</p>
+            </td>
+          </tr>""")
 
+    section_hdr = "Alert Verification &middot; Live Headlines" if is_test else "More Verified Briefings"
     return f"""<!DOCTYPE html>
 <html lang="en">
-<head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width,initial-scale=1.0" /><title>UMMAH WATCH Briefing</title></head>
-<body style="margin:0;padding:0;background:#08090B;color:#D8DAE0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
-  <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#08090B;padding:28px 12px;">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1.0" />
+  <title>UMMAH WATCH Daily Briefing</title>
+</head>
+<body style="margin:0;padding:0;background-color:#F4F4F5;color:#111827;-webkit-font-smoothing:antialiased;">
+  <!-- Hidden Inbox Preheader -->
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;font-size:1px;line-height:1px;color:#F4F4F5;">{preheader}&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>
+
+  <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#F4F4F5;padding:32px 14px;">
     <tr>
       <td align="center">
-        <table width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#0D0F14;border:1px solid #20242E;border-radius:4px;overflow:hidden;">
-          <!-- Brand Header -->
+        <table width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background-color:#FFFFFF;border:1px solid #E4E4E7;border-radius:6px;overflow:hidden;">
+
+          <!-- Clean Editorial Masthead (FT / Reuters Standard) -->
           <tr>
-            <td style="padding:22px 26px;background:#08090B;border-bottom:1px solid #20242E;">
+            <td style="padding:26px 36px 20px;border-bottom:2px solid #111827;">
               <table width="100%" cellpadding="0" cellspacing="0" border="0">
                 <tr>
                   <td valign="middle">
                     <a href="{app_url}" target="_blank" style="text-decoration:none;">
                       <table cellpadding="0" cellspacing="0" border="0">
                         <tr>
-                          <td width="34" height="34" align="center" valign="middle" style="border:1.5px solid #F5F4F0;border-radius:50%;color:#F5F4F0;font-family:Georgia,serif;font-size:16px;font-weight:700;line-height:32px;">&#10022;</td>
-                          <td style="padding-left:12px;">
-                            <div style="font-family:Georgia,'Times New Roman',serif;font-size:18px;font-weight:700;letter-spacing:0.14em;color:#F5F4F0;line-height:1;">UMMAH WATCH</div>
-                            <div style="font-family:'Courier New',monospace;font-size:9px;letter-spacing:0.18em;color:#8E939E;margin-top:4px;">GLOBAL OBSERVATORY</div>
+                          <td valign="middle" style="padding-right:12px;">
+                            <img src="{logo_url}" width="36" height="36" alt="UMMAH WATCH" style="display:block;border:0;border-radius:50%;" />
+                          </td>
+                          <td valign="middle">
+                            <div style="font-family:Georgia,'Times New Roman',serif;font-size:19px;font-weight:700;letter-spacing:0.10em;color:#111827;line-height:1.1;">UMMAH WATCH</div>
+                            <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:10px;font-weight:600;letter-spacing:0.14em;color:#71717A;text-transform:uppercase;margin-top:2px;">Daily Briefing</div>
                           </td>
                         </tr>
                       </table>
                     </a>
                   </td>
-                  <td align="right" valign="middle" style="font-family:'Courier New',monospace;font-size:10px;color:#C2A46B;letter-spacing:0.08em;">{date_str}</td>
+                  <td align="right" valign="middle" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:12px;color:#71717A;">{date_str}</td>
                 </tr>
               </table>
             </td>
           </tr>
 
-          <!-- Hero Intro -->
-          <tr>
-            <td style="padding:26px 26px 14px;">
-              <div style="font-family:'Courier New',monospace;font-size:10px;letter-spacing:0.14em;color:#8E939E;">{kicker}</div>
-              <h1 style="margin:8px 0 10px;font-family:Georgia,'Times New Roman',serif;font-size:26px;font-weight:600;color:#F5F4F0;line-height:1.2;">{headline_title}</h1>
-              <p style="margin:0;font-size:13.5px;color:#B9BDC7;line-height:1.6;">{intro}</p>
-            </td>
-          </tr>
+          <!-- Lead Story -->
+          {lead_html}
 
-          <!-- Story Cards -->
+          <!-- Clean Hairline-Separated Stories -->
           <tr>
-            <td style="padding:8px 26px 6px;">
+            <td style="padding:20px 36px 8px;">
+              <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:11px;font-weight:700;letter-spacing:0.10em;text-transform:uppercase;color:#71717A;padding-bottom:6px;border-bottom:1px solid #E4E4E7;">{section_hdr}</div>
               <table width="100%" cellpadding="0" cellspacing="0" border="0">
-                {''.join(cards_html)}
+                {''.join(items_html)}
               </table>
             </td>
           </tr>
 
-          <!-- Primary App CTA -->
+          <!-- Single Crisp Primary CTA -->
           <tr>
-            <td align="center" style="padding:14px 26px 28px;">
-              <a href="{app_url}" target="_blank" style="display:inline-block;padding:12px 26px;background:#C2A46B;color:#08090B;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:13px;font-weight:700;letter-spacing:0.03em;text-decoration:none;border-radius:3px;">Open UMMAH WATCH Observatory &rarr;</a>
+            <td style="padding:22px 36px 32px;">
+              <table cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td align="center" style="background-color:#111827;border-radius:4px;">
+                    <a href="{app_url}" target="_blank" style="display:inline-block;padding:12px 24px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:13.5px;font-weight:600;color:#FFFFFF;text-decoration:none;">Open UMMAH WATCH &rarr;</a>
+                  </td>
+                </tr>
+              </table>
             </td>
           </tr>
 
-          <!-- Clean Footer -->
+          <!-- Quiet Institutional Footer -->
           <tr>
-            <td style="padding:18px 26px;background:#08090B;border-top:1px solid #20242E;text-align:center;font-size:11.5px;color:#8E939E;line-height:1.6;">
-              <div>You are receiving this briefing because email alerts are enabled on your UMMAH WATCH account.</div>
+            <td style="padding:20px 36px;background-color:#FAFAFA;border-top:1px solid #E4E4E7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:12px;color:#71717A;line-height:1.6;">
+              <div>Sent to your verified UMMAH WATCH account because news alerts are enabled.</div>
               <div style="margin-top:8px;">
-                <a href="{app_url}" style="color:#C2A46B;text-decoration:none;">Open App</a> &nbsp;&middot;&nbsp;
-                <a href="{app_url}/privacy" style="color:#8E939E;text-decoration:none;">Privacy Policy</a> &nbsp;&middot;&nbsp;
-                <a href="{app_url}/terms" style="color:#8E939E;text-decoration:none;">Terms of Use</a>
+                <a href="{app_url}" style="color:#111827;text-decoration:underline;">Open Observatory</a>
+                &nbsp;&middot;&nbsp;
+                <a href="{app_url}/privacy" style="color:#71717A;text-decoration:none;">Privacy Policy</a>
+                &nbsp;&middot;&nbsp;
+                <a href="{app_url}/terms" style="color:#71717A;text-decoration:none;">Terms of Use</a>
               </div>
-              <div style="margin-top:6px;font-family:'Courier New',monospace;font-size:10px;color:#626773;">&copy; 2026 UMMAH WATCH &middot; 57 Majority Nations &amp; Global Muslim Communities</div>
+              <div style="margin-top:8px;font-size:11px;color:#A1A1AA;">&copy; 2026 UMMAH WATCH Global Observatory</div>
             </td>
           </tr>
+
         </table>
       </td>
     </tr>
