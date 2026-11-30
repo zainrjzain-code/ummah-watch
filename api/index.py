@@ -81,8 +81,10 @@ def record_failed_login(key: str):
 RSS_SOURCES = [
     ("bbc-world", "BBC News World", "Global Public Broadcaster", "https://feeds.bbci.co.uk/news/world/rss.xml"),
     ("bbc-me", "BBC Middle East", "Regional Desk", "https://feeds.bbci.co.uk/news/world/middle_east/rss.xml"),
+    ("bbc-asia", "BBC Asia", "Regional Desk", "https://feeds.bbci.co.uk/news/world/asia/rss.xml"),
+    ("bbc-africa", "BBC Africa", "Regional Desk", "https://feeds.bbci.co.uk/news/world/africa/rss.xml"),
     ("guardian-world", "The Guardian World", "International Press", "https://www.theguardian.com/world/rss"),
-    ("reliefweb", "UN ReliefWeb", "UN OCHA Humanitarian Wire", "https://reliefweb.int/updates/rss.xml"),
+    ("france24", "France 24 World", "International Broadcaster", "https://www.france24.com/en/rss"),
 ]
 
 DIRECT_KEYWORDS = {
@@ -1027,13 +1029,163 @@ def fetch_live_news(rng="month", impact="all", category="all", q=""):
 
 def fetch_unhcr():
     try:
-        url = "https://api.unhcr.org/population/v1/population/?limit=20&yearFrom=2023&yearTo=2025&coo_all=true"
+        url = "https://api.unhcr.org/population/v1/population/?limit=200&yearFrom=2024&yearTo=2025&coo_all=true"
         req = urllib.request.Request(url, headers={"User-Agent": "UmmahWatch/1.0"})
-        with urllib.request.urlopen(req, timeout=4) as resp:
+        with urllib.request.urlopen(req, timeout=6) as resp:
             data = json.loads(resp.read().decode("utf-8"))
-        return {"status": "ok", "source": "UNHCR Live API", "retrieved_at": now_iso(), "items": data.get("items", [])[:15]}
-    except Exception:
-        return {"status": "cached", "source": "UNHCR Reference Snapshot", "retrieved_at": now_iso(), "items": []}
+        by_iso = {}
+        for x in data.get("items", []):
+            iso = (x.get("coo_iso") or "").upper()
+            if not iso or len(iso) != 3:
+                continue
+            yr = int(x.get("year") or 0)
+            ref = int(x.get("refugees") or 0) if str(x.get("refugees", "0")).isdigit() else 0
+            idp = int(x.get("idps") or 0) if str(x.get("idps", "0")).isdigit() else 0
+            asy = int(x.get("asylum_seekers") or 0) if str(x.get("asylum_seekers", "0")).isdigit() else 0
+            prev = by_iso.get(iso)
+            if not prev or yr >= prev["year"]:
+                by_iso[iso] = {
+                    "iso3": iso,
+                    "year": yr,
+                    "refugees": ref,
+                    "idps": idp,
+                    "asylum_seekers": asy,
+                    "total_displaced": ref + idp + asy,
+                    "verify_url": "https://www.unhcr.org/refugee-statistics/",
+                }
+        return {
+            "status": "live",
+            "source": "UNHCR Refugee Data Finder API",
+            "source_url": "https://www.unhcr.org/refugee-statistics/",
+            "retrieved_at": now_iso(),
+            "by_iso": by_iso,
+            "items": list(by_iso.values())[:25],
+        }
+    except Exception as e:
+        return {
+            "status": "stale",
+            "error": str(e)[:120],
+            "source": "UNHCR API Unavailable (Fallback Snapshot)",
+            "source_url": "https://www.unhcr.org/refugee-statistics/",
+            "retrieved_at": now_iso(),
+            "by_iso": {},
+            "items": [],
+        }
+
+
+WB_TRACKED_ISOS = (
+    "IDN;TUR;SAU;ARE;PAK;EGY;BGD;MYS;NGA;IRN;IRQ;KAZ;QAT;DZA;MAR;KWT;OMN;UZB;"
+    "AZE;BHR;JOR;TUN;LBY;LBN;SDN;SYR;YEM;AFG;SOM;SEN;MLI;NER;BFA;TCD;ALB;MRT;BRN;MDV;PSE"
+)
+
+
+def fetch_worldbank_live():
+    """Fetch live GDP (NY.GDP.MKTP.CD) & Population (SP.POP.TOTL) from World Bank API (mrnev=1)."""
+    out = {}
+    try:
+        gdp_url = f"https://api.worldbank.org/v2/country/{WB_TRACKED_ISOS}/indicator/NY.GDP.MKTP.CD?format=json&mrnev=1&per_page=100"
+        g_req = urllib.request.Request(gdp_url, headers={"User-Agent": "UmmahWatch/1.0"})
+        with urllib.request.urlopen(g_req, timeout=8) as resp:
+            g_data = json.loads(resp.read().decode("utf-8"))
+        for row in (g_data[1] if isinstance(g_data, list) and len(g_data) > 1 and g_data[1] else []):
+            iso = (row.get("countryiso3code") or "").upper()
+            val = row.get("value")
+            if iso and val is not None:
+                out.setdefault(iso, {"iso3": iso, "verify_url": f"https://data.worldbank.org/country/{iso}"})
+                out[iso]["gdpB"] = round(float(val) / 1e9, 1)
+                out[iso]["gdpYear"] = str(row.get("date") or "")
+
+        pop_url = f"https://api.worldbank.org/v2/country/{WB_TRACKED_ISOS}/indicator/SP.POP.TOTL?format=json&mrnev=1&per_page=100"
+        p_req = urllib.request.Request(pop_url, headers={"User-Agent": "UmmahWatch/1.0"})
+        with urllib.request.urlopen(p_req, timeout=8) as resp:
+            p_data = json.loads(resp.read().decode("utf-8"))
+        for row in (p_data[1] if isinstance(p_data, list) and len(p_data) > 1 and p_data[1] else []):
+            iso = (row.get("countryiso3code") or "").upper()
+            val = row.get("value")
+            if iso and val is not None:
+                out.setdefault(iso, {"iso3": iso, "verify_url": f"https://data.worldbank.org/country/{iso}"})
+                out[iso]["totalPopM"] = round(float(val) / 1e6, 2)
+                out[iso]["popYear"] = str(row.get("date") or "")
+
+        return {
+            "status": "live",
+            "source": "World Bank Open Data API (WDI)",
+            "source_url": "https://data.worldbank.org/",
+            "retrieved_at": now_iso(),
+            "count": len(out),
+            "countries": out,
+        }
+    except Exception as e:
+        return {
+            "status": "stale",
+            "error": str(e)[:120],
+            "source": "World Bank API Unavailable (Fallback Snapshot)",
+            "source_url": "https://data.worldbank.org/",
+            "retrieved_at": now_iso(),
+            "count": 0,
+            "countries": {},
+        }
+
+
+OPENALEX_16 = [
+    ("IDN", "ID"), ("TUR", "TR"), ("SAU", "SA"), ("IRN", "IR"),
+    ("EGY", "EG"), ("PAK", "PK"), ("MYS", "MY"), ("NGA", "NG"),
+    ("IRQ", "IQ"), ("BGD", "BD"), ("MAR", "MA"), ("ARE", "AE"),
+    ("KAZ", "KZ"), ("DZA", "DZ"), ("TUN", "TN"), ("QAT", "QA"),
+]
+
+
+def fetch_openalex_live(year=2024):
+    """Fetch live peer-reviewed journal article counts (type:article) from OpenAlex API."""
+    try:
+        tot_url = f"https://api.openalex.org/works?filter=publication_year:{year},type:article&per_page=1"
+        t_req = urllib.request.Request(tot_url, headers={"User-Agent": "UmmahWatch/1.0"})
+        with urllib.request.urlopen(t_req, timeout=8) as resp:
+            world_total = int(json.loads(resp.read().decode("utf-8"))["meta"]["count"])
+
+        grp_url = f"https://api.openalex.org/works?filter=publication_year:{year},type:article&group_by=authorships.institutions.country_code&per_page=200"
+        g_req = urllib.request.Request(grp_url, headers={"User-Agent": "UmmahWatch/1.0"})
+        with urllib.request.urlopen(g_req, timeout=8) as resp:
+            grp = json.loads(resp.read().decode("utf-8")).get("group_by", [])
+
+        by_cc = {g["key"].split("/")[-1].upper(): int(g["count"]) for g in grp if g.get("key")}
+        countries = []
+        top16_sum = 0
+        for iso3, cc in OPENALEX_16:
+            cnt = by_cc.get(cc, 0)
+            top16_sum += cnt
+            share = round((cnt / world_total) * 100, 2) if world_total else 0.0
+            countries.append({
+                "iso3": iso3,
+                "cc": cc,
+                "articles": cnt,
+                "papersK": round(cnt / 1000.0, 1),
+                "shareWorld": f"{share:.2f}%",
+                "verify_url": f"https://openalex.org/works?filter=authorships.institutions.country_code:{cc},publication_year:{year},type:article",
+            })
+        countries.sort(key=lambda x: x["articles"], reverse=True)
+        return {
+            "status": "live",
+            "source": f"OpenAlex Scholarly Index ({year} Peer-Reviewed Articles)",
+            "source_url": f"https://openalex.org/works?filter=publication_year:{year},type:article",
+            "publication_year": year,
+            "retrieved_at": now_iso(),
+            "world_articles": world_total,
+            "top16_articles": top16_sum,
+            "top16_share_pct": round((top16_sum / world_total) * 100, 1) if world_total else 0.0,
+            "methodology_note": "OpenAlex indexes open global journals (including national portals like Indonesia's Garuda), so counts differ from selective Scopus/SCImago indexes.",
+            "countries": countries,
+        }
+    except Exception as e:
+        return {
+            "status": "stale",
+            "error": str(e)[:120],
+            "source": "OpenAlex API Unavailable (Fallback Snapshot)",
+            "source_url": "https://openalex.org/",
+            "publication_year": year,
+            "retrieved_at": now_iso(),
+            "countries": [],
+        }
 
 
 # ================= VERCEL SERVERLESS HTTP HANDLER =================
@@ -1221,11 +1373,12 @@ class handler(BaseHTTPRequestHandler):
                 return
             users = db_list_users()
             subs = db_list_intake(60)
+            _, live_arts = fetch_live_news("month", "all", "all", "")
             self.send_json({
                 "status": "ok",
                 "storage": "supabase" if USE_SUPABASE else "ephemeral_sqlite",
                 "metrics": {
-                    "news_articles": 60,
+                    "news_articles": len(live_arts),
                     "users_total": len(users),
                     "intake_total": len(subs),
                     "intake_pending": sum(1 for s in subs if s.get("status") == "PENDING_VERIFICATION"),
@@ -1267,6 +1420,14 @@ class handler(BaseHTTPRequestHandler):
 
         if p == "/api/live/unhcr":
             self.send_json(fetch_unhcr())
+            return
+
+        if p == "/api/live/worldbank":
+            self.send_json(fetch_worldbank_live())
+            return
+
+        if p == "/api/live/openalex":
+            self.send_json(fetch_openalex_live(2024))
             return
 
         if p == "/api/live/status":
