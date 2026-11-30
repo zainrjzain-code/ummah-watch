@@ -280,11 +280,19 @@
     .notif-wrap { position: relative; }
     .notif-btn {
       position: relative; display: inline-flex; align-items: center; gap: 6px;
-      background: var(--carbon); border: 1px solid var(--hairline-strong); color: var(--alabaster);
-      padding: 5px 10px; border-radius: 2px; font-size: 11.5px; cursor: pointer; font-family: inherit;
+      background: var(--carbon); border: 1px solid var(--hairline-strong); color: var(--silver);
+      padding: 5px 10px; border-radius: 3px; font-size: 11.5px; cursor: pointer; font-family: inherit;
       transition: 150ms ease;
     }
-    .notif-btn:hover { border-color: var(--gold); color: var(--white); }
+    .notif-btn:hover { border-color: rgba(255,255,255,0.34); color: var(--white); }
+    .notif-btn.alerts-on {
+      border-color: rgba(194, 164, 107, 0.55); background: rgba(194, 164, 107, 0.08); color: var(--white);
+    }
+    .notif-active-dot {
+      width: 6px; height: 6px; border-radius: 50%; background: var(--gold-bright);
+      box-shadow: 0 0 6px rgba(214, 188, 136, 0.7); display: none;
+    }
+    .notif-btn.alerts-on .notif-active-dot { display: inline-block; }
     .notif-count {
       background: var(--crimson-bright); color: var(--white);
       font-family: var(--font-mono); font-size: 9.5px; font-weight: 600;
@@ -1338,6 +1346,11 @@
           </span>
           <span class="mono ltr rail-footer-kbd" style="font-size:9.5px;color:var(--silver);border:1px solid var(--hairline-strong);padding:1px 5px;">Ctrl K</span>
         </button>
+        <div class="rail-label" style="display:flex;align-items:center;justify-content:center;gap:10px;font-size:10.5px;color:var(--silver);padding-top:2px;">
+          <a href="/privacy" target="_blank" rel="noopener noreferrer" style="opacity:0.78;">Privacy</a>
+          <span style="opacity:0.35;">&middot;</span>
+          <a href="/terms" target="_blank" rel="noopener noreferrer" style="opacity:0.78;">Terms</a>
+        </div>
       </div>
     </aside>
 
@@ -1359,8 +1372,11 @@
         <div class="top-bar-right">
           <div class="notif-wrap">
             <button id="notif-bell-btn" class="notif-btn" onclick="toggleNotifDropdown()" aria-label="Breaking news notifications">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="color:var(--gold);"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-              <span class="mono" style="font-size:10px;" data-i18n="alertsBtn">ALERTS</span>
+              <span id="notif-bell-icon" style="display:inline-flex;align-items:center;">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              </span>
+              <span id="notif-bell-lbl" class="mono" style="font-size:10px;" data-i18n="alertsBtn">ALERTS</span>
+              <span class="notif-active-dot" title="Personal alerts active"></span>
               <span id="notif-badge" class="notif-count ltr">0</span>
             </button>
 
@@ -2171,6 +2187,9 @@
           </div>
           <div id="auth-error-box" class="hidden" style="padding:9px 11px;background:var(--crimson-subtle);border:1px solid var(--crimson-border);color:var(--crimson-bright);font-size:12px;"></div>
           <button id="auth-submit-btn" type="submit" class="btn btn-gold" style="width:100%;" data-i18n="authSignIn">Sign In</button>
+          <div style="text-align:center;font-size:11px;color:var(--silver);margin-top:2px;">
+            By continuing, you agree to our <a href="/terms" target="_blank" rel="noopener noreferrer" style="color:var(--alabaster);text-decoration:underline;">Terms</a> &amp; <a href="/privacy" target="_blank" rel="noopener noreferrer" style="color:var(--alabaster);text-decoration:underline;">Privacy Policy</a>.
+          </div>
         </form>
       </div>
     </div>
@@ -4969,6 +4988,15 @@
       const unread = notifications.filter(n => n.unread).length;
       document.getElementById('notif-badge').textContent = String(unread);
       document.getElementById('notif-badge').style.display = unread ? '' : 'none';
+      const isAlertsActive = Boolean(currentUser && currentUser.email_alerts_enabled !== false && notifPref !== 'off');
+      const bellBtn = document.getElementById('notif-bell-btn');
+      const bellIcon = document.getElementById('notif-bell-icon');
+      if (bellBtn) bellBtn.classList.toggle('alerts-on', isAlertsActive);
+      if (bellIcon) {
+        bellIcon.innerHTML = isAlertsActive
+          ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="var(--gold)" stroke="var(--gold-bright)" stroke-width="1.6"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`
+          : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`;
+      }
       const prefBox = document.getElementById('notif-pref-box');
       if (prefBox) {
         if (!currentUser) {
@@ -5245,6 +5273,12 @@
     });
 
     window.addEventListener('DOMContentLoaded', async () => {
+      const urlParams = new URLSearchParams(window.location.search);
+      const authErr = urlParams.get('auth_error');
+      if (authErr) {
+        history.replaceState(null, '', window.location.pathname);
+        setTimeout(() => openAuthModal('login', 'Google sign-in could not be completed. Please try again or sign in with email.'), 120);
+      }
       await handleOAuthReturn();
       loadCurrentUser();
       renderNotificationBell();

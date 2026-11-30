@@ -42,6 +42,8 @@ ADMIN_EMAIL = (os.environ.get("ADMIN_EMAIL") or "admin@ummahwatch.org").strip().
 ADMIN_PASSWORD = (os.environ.get("ADMIN_PASSWORD") or "UmmahAdmin@2026").strip()
 RESEND_API_KEY = (os.environ.get("RESEND_API_KEY") or "").strip()
 OWNER_ALERT_EMAIL = (os.environ.get("OWNER_ALERT_EMAIL") or "").strip()
+GOOGLE_CLIENT_ID = (os.environ.get("GOOGLE_CLIENT_ID") or "").strip()
+GOOGLE_CLIENT_SECRET = (os.environ.get("GOOGLE_CLIENT_SECRET") or "").strip()
 
 USE_SUPABASE = bool(SUPABASE_URL.startswith("https://") and SUPABASE_SECRET)
 LOGIN_ATTEMPTS = {}  # key -> [timestamps]
@@ -828,6 +830,15 @@ class handler(BaseHTTPRequestHandler):
     def make_cookie(self, token: str, max_age=604800):
         return f"uw_session={token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age={max_age}"
 
+    def send_redirect(self, location: str, extra_headers=None):
+        self.send_response(302)
+        self.send_header("Location", location)
+        self.send_header("Cache-Control", "no-store")
+        if extra_headers:
+            for k, v in extra_headers:
+                self.send_header(k, v)
+        self.end_headers()
+
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         p = parsed.path
@@ -837,37 +848,101 @@ class handler(BaseHTTPRequestHandler):
                 "status": "ok",
                 "storage": "supabase" if USE_SUPABASE else "ephemeral_sqlite",
                 "supabase_configured": USE_SUPABASE,
+                "google_oauth_configured": bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET),
                 "resend_configured": bool(RESEND_API_KEY and OWNER_ALERT_EMAIL),
                 "timestamp": now_iso(),
             })
             return
 
         if p == "/api/auth/config":
-            host = self.headers.get("Host", "ummah-watch.vercel.app")
-            scheme = "http" if host.startswith("127.0.0.1") or host.startswith("localhost") else "https"
-            redirect_to = f"{scheme}://{host}/"
-            google_enabled = False
-            if SUPABASE_URL and SUPABASE_PUBLISHABLE:
-                try:
-                    sreq = urllib.request.Request(
-                        f"{SUPABASE_URL}/auth/v1/settings",
-                        headers={"apikey": SUPABASE_PUBLISHABLE},
-                        method="GET",
-                    )
-                    with urllib.request.urlopen(sreq, timeout=3) as sresp:
-                        sdata = json.loads(sresp.read().decode("utf-8"))
-                        google_enabled = bool((sdata.get("external") or {}).get("google"))
-                except Exception:
-                    google_enabled = False
-            google_url = (
-                f"{SUPABASE_URL}/auth/v1/authorize?provider=google&redirect_to={urllib.parse.quote(redirect_to, safe='')}"
-                if google_enabled else ""
-            )
+            direct_google = bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)
             self.send_json({
                 "status": "ok",
-                "google_oauth_available": google_enabled,
-                "google_auth_url": google_url,
+                "google_oauth_available": direct_google,
+                "google_auth_url": "/api/auth/google/start" if direct_google else "",
             })
+            return
+
+        if p == "/api/auth/google/start":
+            if not (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET):
+                self.send_redirect("/?auth_error=google_not_configured")
+                return
+            host = self.headers.get("Host", "ummah-watch.vercel.app")
+            scheme = "http" if host.startswith("127.0.0.1") or host.startswith("localhost") else "https"
+            redirect_uri = f"{scheme}://{host}/api/auth/google/callback"
+            nonce = secrets.token_urlsafe(24)
+            sig = hmac.new(SESSION_SECRET.encode("utf-8"), nonce.encode("ascii"), hashlib.sha256).hexdigest()
+            state_val = f"{nonce}.{sig}"
+            params = urllib.parse.urlencode({
+                "client_id": GOOGLE_CLIENT_ID,
+                "redirect_uri": redirect_uri,
+                "response_type": "code",
+                "scope": "openid email profile",
+                "state": state_val,
+                "prompt": "select_account",
+            })
+            state_cookie = f"uw_oauth_state={state_val}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=600"
+            self.send_redirect(f"https://accounts.google.com/o/oauth2/v2/auth?{params}", [("Set-Cookie", state_cookie)])
+            return
+
+        if p == "/api/auth/google/callback":
+            qs = urllib.parse.parse_qs(parsed.query)
+            code = (qs.get("code") or [""])[0].strip()
+            state_param = (qs.get("state") or [""])[0].strip()
+            clear_state = "uw_oauth_state=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0"
+            if not code or not state_param or not (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET):
+                self.send_redirect("/?auth_error=google_cancelled", [("Set-Cookie", clear_state)])
+                return
+            c = SimpleCookie()
+            try:
+                c.load(self.headers.get("Cookie", ""))
+                state_cookie = c["uw_oauth_state"].value if "uw_oauth_state" in c else ""
+            except Exception:
+                state_cookie = ""
+            if not state_cookie or not hmac.compare_digest(state_param, state_cookie):
+                self.send_redirect("/?auth_error=invalid_oauth_state", [("Set-Cookie", clear_state)])
+                return
+            host = self.headers.get("Host", "ummah-watch.vercel.app")
+            scheme = "http" if host.startswith("127.0.0.1") or host.startswith("localhost") else "https"
+            redirect_uri = f"{scheme}://{host}/api/auth/google/callback"
+            try:
+                tok_data = urllib.parse.urlencode({
+                    "code": code,
+                    "client_id": GOOGLE_CLIENT_ID,
+                    "client_secret": GOOGLE_CLIENT_SECRET,
+                    "redirect_uri": redirect_uri,
+                    "grant_type": "authorization_code",
+                }).encode("utf-8")
+                treq = urllib.request.Request(
+                    "https://oauth2.googleapis.com/token",
+                    data=tok_data,
+                    headers={"Content-Type": "application/x-www-form-urlencoded"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(treq, timeout=10) as tresp:
+                    tok_json = json.loads(tresp.read().decode("utf-8"))
+                access_tok = tok_json.get("access_token", "")
+                if not access_tok:
+                    raise ValueError("Missing access token")
+                ureq = urllib.request.Request(
+                    "https://openidconnect.googleapis.com/v1/userinfo",
+                    headers={"Authorization": f"Bearer {access_tok}"},
+                    method="GET",
+                )
+                with urllib.request.urlopen(ureq, timeout=10) as uresp:
+                    profile = json.loads(uresp.read().decode("utf-8"))
+                g_email = (profile.get("email") or "").strip().lower()
+                if not g_email or not profile.get("email_verified", False):
+                    raise ValueError("Unverified Google email")
+                g_name = (profile.get("name") or g_email.split("@")[0]).strip()[:100]
+                user = db_upsert_oauth_user(g_email, g_name)
+                session_tok = sign_session_token(user)
+                self.send_redirect(
+                    "/",
+                    [("Set-Cookie", clear_state), ("Set-Cookie", self.make_cookie(session_tok))],
+                )
+            except Exception:
+                self.send_redirect("/?auth_error=google_exchange_failed", [("Set-Cookie", clear_state)])
             return
 
         if p == "/api/auth/me":

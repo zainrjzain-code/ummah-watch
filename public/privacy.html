@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy | UMMAH WATCH</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,500&family=IBM+Plex+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #08090B; --surface: #0E1014; --text: #D8DAE0; --white: #F5F4F0;
+      --muted: #8E939E; --gold: #C2A46B; --border: rgba(255,255,255,0.10);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font-family: 'Plus Jakarta Sans', -apple-system, sans-serif; line-height: 1.72; }
+    .wrap { max-width: 820px; margin: 0 auto; padding: 48px 22px 84px; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 22px; border-bottom: 1px solid var(--border); margin-bottom: 34px; }
+    .brand { font-family: 'Cormorant Garamond', Georgia, serif; font-size: 20px; font-weight: 700; letter-spacing: 0.14em; color: var(--white); text-decoration: none; }
+    .back { font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--gold); text-decoration: none; border: 1px solid var(--border); padding: 6px 12px; border-radius: 3px; }
+    .back:hover { border-color: var(--gold); }
+    .kicker { font-family: 'IBM Plex Mono', monospace; font-size: 10px; letter-spacing: 0.14em; color: var(--muted); text-transform: uppercase; margin: 0; }
+    h1 { font-family: 'Cormorant Garamond', Georgia, serif; font-size: 40px; font-weight: 600; color: var(--white); margin: 8px 0 10px; line-height: 1.1; }
+    h2 { font-family: 'Cormorant Garamond', Georgia, serif; font-size: 24px; font-weight: 600; color: var(--white); margin: 32px 0 10px; }
+    p, li { font-size: 14.5px; color: var(--text); }
+    ul { padding-left: 20px; }
+    li { margin-bottom: 8px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 3px; padding: 20px 22px; margin: 20px 0; }
+    .meta { font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--muted); }
+    a { color: var(--gold); }
+    footer { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--border); font-size: 12.5px; color: var(--muted); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header class="topbar">
+      <a class="brand" href="/">UMMAH WATCH</a>
+      <a class="back" href="/">&larr; Return to Observatory</a>
+    </header>
+
+    <p class="kicker">DATA PROTECTION &amp; PRIVACY POLICY</p>
+    <h1>Privacy Policy</h1>
+    <p class="meta">Effective Date: November 30, 2026 &middot; Platform: https://ummah-watch.vercel.app</p>
+
+    <div class="card">
+      <strong>Core Commitment:</strong> UMMAH WATCH is an independent global intelligence, research, and constructive action observatory. We collect only the minimum data strictly necessary to provide user accounts, personalized breaking-news alerts, and verified relief matching. We <strong>never sell, rent, or trade</strong> your personal data to third parties or advertisers.
+    </div>
+
+    <h2>1. Information We Collect</h2>
+    <ul>
+      <li><strong>Account Information:</strong> When you create an account or sign in using <em>Continue with Google</em> (Google OAuth 2.0), we receive your full name and verified email address. We do not request access to your Google Drive, Gmail inbox, contacts, or calendar.</li>
+      <li><strong>Notification &amp; Alert Preferences:</strong> Your chosen breaking-news alert filter (<em>All, Direct Impact, Indirect Ripple, or Off</em>) and email alert toggle.</li>
+      <li><strong>Support &amp; Contribute Submissions (KYB):</strong> If you voluntarily submit an offer to contribute or request verified organizational support, we collect the contact details, organization registration numbers, and legal verification documents (PDF/image) you submit solely for due-diligence verification and matching.</li>
+      <li><strong>Technical Logs:</strong> Standard serverless request logs (timestamp, HTTP status, anonymized rate-limit keys) used exclusively for security and abuse prevention.</li>
+    </ul>
+
+    <h2>2. How We Use Your Information</h2>
+    <ul>
+      <li>Authenticate your session securely using signed <code>HttpOnly; Secure; SameSite=Lax</code> cookies.</li>
+      <li>Deliver breaking-news notifications strictly according to your saved alert preferences.</li>
+      <li>Screen and verify humanitarian organizations and contributions to prevent fraud.</li>
+      <li>Enforce security controls, rate-limiting, and Role-Based Access Control (RBAC).</li>
+    </ul>
+
+    <h2>3. Security &amp; Data Protection</h2>
+    <ul>
+      <li><strong>Encryption in Transit:</strong> All traffic is enforced over HTTPS with 2-year HSTS (<code>Strict-Transport-Security</code>).</li>
+      <li><strong>Password Security:</strong> Account passwords are never stored in plain text; they are salted and hashed with <code>PBKDF2-HMAC-SHA256</code> (200,000 iterations).</li>
+      <li><strong>Access Control:</strong> Administrative moderation queues and uploaded KYB documents are restricted strictly to authorized platform administrators via server-side RBAC and PostgreSQL Row-Level Security (RLS).</li>
+    </ul>
+
+    <h2>4. Third-Party Infrastructure &amp; Public Data Sources</h2>
+    <p>UMMAH WATCH operates on Vercel (serverless hosting), Supabase (managed PostgreSQL database), and Google OAuth 2.0 (optional sign-in). Public intelligence feeds are retrieved from official public sources including BBC News, The Guardian, UN ReliefWeb, UNHCR, World Bank, OpenAlex, and AlQuran.cloud.</p>
+
+    <h2>5. Your Rights &amp; Data Deletion</h2>
+    <p>You may disable email alerts at any time from the topbar Alerts bell, sign out to revoke your session cookie, or request complete deletion of your account and submitted records by contacting <a href="mailto:admin@ummahwatch.org">admin@ummahwatch.org</a>.</p>
+
+    <footer>
+      <span>&copy; 2026 UMMAH WATCH Global Observatory</span>
+      <span><a href="/privacy">Privacy Policy</a> &middot; <a href="/terms">Terms of Use</a> &middot; <a href="/">Home</a></span>
+    </footer>
+  </main>
+</body>
+</html>
