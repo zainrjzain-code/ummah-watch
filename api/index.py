@@ -846,13 +846,26 @@ class handler(BaseHTTPRequestHandler):
             host = self.headers.get("Host", "ummah-watch.vercel.app")
             scheme = "http" if host.startswith("127.0.0.1") or host.startswith("localhost") else "https"
             redirect_to = f"{scheme}://{host}/"
+            google_enabled = False
+            if SUPABASE_URL and SUPABASE_PUBLISHABLE:
+                try:
+                    sreq = urllib.request.Request(
+                        f"{SUPABASE_URL}/auth/v1/settings",
+                        headers={"apikey": SUPABASE_PUBLISHABLE},
+                        method="GET",
+                    )
+                    with urllib.request.urlopen(sreq, timeout=3) as sresp:
+                        sdata = json.loads(sresp.read().decode("utf-8"))
+                        google_enabled = bool((sdata.get("external") or {}).get("google"))
+                except Exception:
+                    google_enabled = False
             google_url = (
                 f"{SUPABASE_URL}/auth/v1/authorize?provider=google&redirect_to={urllib.parse.quote(redirect_to, safe='')}"
-                if SUPABASE_URL else ""
+                if google_enabled else ""
             )
             self.send_json({
                 "status": "ok",
-                "google_oauth_available": bool(SUPABASE_URL and SUPABASE_PUBLISHABLE),
+                "google_oauth_available": google_enabled,
                 "google_auth_url": google_url,
             })
             return
