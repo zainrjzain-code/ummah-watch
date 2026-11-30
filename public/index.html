@@ -291,12 +291,64 @@
       padding: 1px 5px; border-radius: 2px; line-height: 1.2;
     }
     .notif-dropdown {
-      position: absolute; inset-inline-end: 0; top: calc(100% + 8px); width: 350px;
-      background: var(--carbon); border: 1px solid var(--gold-border); border-radius: 2px;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85); z-index: 65; display: none; overflow: hidden;
+      position: absolute; inset-inline-end: 0; top: calc(100% + 8px); width: 356px;
+      background: var(--carbon); border: 1px solid var(--hairline-strong); border-radius: 3px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.88); z-index: 75; display: none; overflow: hidden;
     }
     .notif-dropdown.open { display: block; }
-    @media (max-width: 480px) { .notif-dropdown { width: 300px; inset-inline-end: -42px; } }
+    @media (max-width: 640px) {
+      .notif-dropdown {
+        position: fixed; left: 12px; right: 12px; inset-inline-end: 12px; top: 96px;
+        width: auto; max-width: calc(100vw - 24px); max-height: calc(100vh - 116px); overflow-y: auto;
+      }
+    }
+
+    /* Sleek Account Avatar & Dropdown (Industry Standard) */
+    .acct-wrap { position: relative; display: inline-flex; align-items: center; }
+    .acct-avatar-btn {
+      display: inline-flex; align-items: center; gap: 7px; padding: 3px 8px 3px 4px;
+      background: var(--carbon); border: 1px solid var(--hairline-strong); border-radius: 999px;
+      color: var(--white); cursor: pointer; font-family: inherit; font-size: 11.5px; transition: 140ms ease;
+    }
+    .acct-avatar-btn:hover { border-color: rgba(255,255,255,0.34); background: var(--slate); }
+    .acct-circle {
+      width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+      background: var(--slate); border: 1px solid rgba(255,255,255,0.22);
+      font-family: var(--font-mono); font-size: 10px; font-weight: 600; color: var(--white); letter-spacing: 0.04em;
+    }
+    .acct-dropdown {
+      position: absolute; inset-inline-end: 0; top: calc(100% + 8px); width: 244px;
+      background: var(--carbon); border: 1px solid var(--hairline-strong); border-radius: 3px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.86); z-index: 76; display: none; overflow: hidden;
+    }
+    .acct-dropdown.open { display: block; }
+    .acct-menu-item {
+      width: 100%; text-align: start; padding: 10px 14px; background: transparent; border: 0;
+      color: var(--alabaster); font-size: 12.5px; font-family: inherit; cursor: pointer;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      border-bottom: 1px solid var(--hairline); transition: background 120ms ease;
+    }
+    .acct-menu-item:last-child { border-bottom: 0; }
+    .acct-menu-item:hover { background: var(--slate); color: var(--white); }
+
+    /* Google OAuth Button & Strong Password Meter */
+    .btn-google {
+      width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+      padding: 10px 14px; background: #F5F4F0; color: #111318; border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 3px; font-size: 13px; font-weight: 600; font-family: inherit; cursor: pointer; transition: 140ms ease;
+    }
+    .btn-google:hover { background: #FFFFFF; }
+    .auth-divider {
+      display: flex; align-items: center; gap: 10px; font-size: 11px; color: var(--silver);
+    }
+    .auth-divider::before, .auth-divider::after { content: ""; flex: 1; height: 1px; background: var(--hairline); }
+    .pw-rules {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; margin-top: 4px;
+      font-size: 11px; color: var(--silver);
+    }
+    .pw-rule.ok { color: var(--gold-bright); }
+    .pw-bar-track { height: 3px; background: rgba(255,255,255,0.08); border-radius: 2px; overflow: hidden; margin-top: 4px; }
+    .pw-bar-fill { height: 100%; width: 0%; transition: width 160ms ease, background 160ms ease; }
 
     /* Buttons & Pills */
     .btn {
@@ -1270,7 +1322,7 @@
           </span>
         </button>
 
-        <button id="rtab-admin" class="rail-item" onclick="switchTab('admin')">
+        <button id="rtab-admin" class="rail-item hidden" onclick="switchTab('admin')">
           <span class="rail-item-left">
             <svg class="rail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
             <span class="rail-label" data-i18n="navAdmin">Admin Panel</span>
@@ -1940,7 +1992,7 @@
               </p>
             </div>
             <div class="desk-hero-actions">
-              <button id="btn-sup-inbox" class="btn btn-outline" onclick="toggleSupportInbox()">
+              <button id="btn-sup-inbox" class="btn btn-outline hidden" onclick="toggleSupportInbox()">
                 <span data-i18n="supInboxBtn">Received Inbox</span>
                 <span id="sup-inbox-count" class="notif-count ltr" style="background:var(--gold);color:#070709;">0</span>
               </button>
@@ -2079,12 +2131,19 @@
         <span class="mono" style="font-size:10px;letter-spacing:0.12em;color:var(--gold-bright);" id="auth-modal-kicker">UMMAH WATCH ACCOUNT</span>
         <button class="btn btn-ghost" style="padding:4px 9px;" onclick="closeAuthModal()">&#x2715;</button>
       </div>
-      <div style="padding:18px 20px;display:grid;gap:14px;">
+      <div style="padding:20px 22px;display:grid;gap:14px;">
+        <button id="btn-google-oauth" type="button" class="btn-google" onclick="startGoogleOAuth()">
+          <svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+          <span>Continue with Google</span>
+        </button>
+
+        <div class="auth-divider"><span>or continue with email</span></div>
+
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
           <button id="auth-tab-login" class="btn btn-sm btn-gold" onclick="setAuthMode('login')" data-i18n="authSignIn">Sign In</button>
           <button id="auth-tab-register" class="btn btn-sm btn-outline" onclick="setAuthMode('register')" data-i18n="authRegister">Create Account</button>
         </div>
-        <div id="auth-notice-box" class="hidden" style="padding:10px 12px;background:rgba(200,168,107,0.09);border:1px solid var(--gold-border);font-size:12px;color:var(--alabaster);line-height:1.5;"></div>
+        <div id="auth-notice-box" class="hidden" style="padding:10px 12px;background:rgba(255,255,255,0.04);border:1px solid var(--hairline-strong);font-size:12px;color:var(--alabaster);line-height:1.5;"></div>
         <form id="auth-form" onsubmit="submitAuthForm(event)" style="display:grid;gap:12px;">
           <div id="auth-name-wrap" class="sup-field hidden">
             <label class="sup-label-row" for="auth-name"><span data-i18n="authFullName">Full Name</span></label>
@@ -2095,8 +2154,20 @@
             <input id="auth-email" class="sup-input ltr" type="email" required placeholder="name@example.org" autocomplete="email" />
           </div>
           <div class="sup-field">
-            <label class="sup-label-row" for="auth-password"><span data-i18n="authPassword">Password</span></label>
-            <input id="auth-password" class="sup-input ltr" type="password" required minlength="6" placeholder="••••••••" autocomplete="current-password" />
+            <label class="sup-label-row" for="auth-password">
+              <span data-i18n="authPassword">Password</span>
+              <button type="button" onclick="toggleAuthPwVis()" id="auth-pw-toggle" style="background:none;border:0;color:var(--silver);font-size:11px;cursor:pointer;font-family:inherit;">Show</button>
+            </label>
+            <input id="auth-password" class="sup-input ltr" type="password" required minlength="8" placeholder="Min. 8 chars with A-Z, 0-9, symbol" autocomplete="current-password" oninput="updatePwStrength()" />
+            <div id="pw-strength-box" class="hidden">
+              <div class="pw-bar-track"><div id="pw-bar-fill" class="pw-bar-fill"></div></div>
+              <div class="pw-rules">
+                <span id="pwr-len" class="pw-rule">&circ; 8+ characters</span>
+                <span id="pwr-up" class="pw-rule">&circ; Uppercase (A-Z)</span>
+                <span id="pwr-num" class="pw-rule">&circ; Number (0-9)</span>
+                <span id="pwr-sym" class="pw-rule">&circ; Symbol (!@#$)</span>
+              </div>
+            </div>
           </div>
           <div id="auth-error-box" class="hidden" style="padding:9px 11px;background:var(--crimson-subtle);border:1px solid var(--crimson-border);color:var(--crimson-bright);font-size:12px;"></div>
           <button id="auth-submit-btn" type="submit" class="btn btn-gold" style="width:100%;" data-i18n="authSignIn">Sign In</button>
@@ -2264,7 +2335,7 @@
         renderSolutionsDesk();
       } else if (tabId === 'support') {
         renderSupportDesk();
-        loadSupportInbox();
+        if (currentUser && currentUser.role === 'admin') loadSupportInbox();
       } else if (tabId === 'contributions') {
         renderContributionsDesk();
       } else if (tabId === 'admin') {
@@ -4492,23 +4563,158 @@
         </div>`;
     }
 
-    /* ================= AUTHENTICATION & ADMIN RBAC PANEL ================= */
+    /* ================= AUTHENTICATION, GOOGLE OAUTH & ADMIN RBAC ================= */
+    function getInitials(name, email) {
+      const src = (name || email || 'U').trim();
+      const parts = src.split(/\s+/).filter(Boolean);
+      if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+      return src.slice(0, 2).toUpperCase();
+    }
+
+    function syncAdminVisibility() {
+      const isAdm = Boolean(currentUser && currentUser.role === 'admin');
+      document.getElementById('rtab-admin')?.classList.toggle('hidden', !isAdm);
+      document.getElementById('btn-sup-inbox')?.classList.toggle('hidden', !isAdm);
+      if (!isAdm && currentTab === 'admin') {
+        switchTab('globe');
+      }
+    }
+
     function renderTopbarAuth() {
       const slot = document.getElementById('topbar-auth-slot');
       if (!slot) return;
       const t = T();
+      syncAdminVisibility();
       if (!currentUser) {
         slot.innerHTML = `<button id="btn-topbar-signin" class="btn btn-sm btn-outline" onclick="openAuthModal('login')">${t.authSignIn || 'Sign In'}</button>`;
         return;
       }
       const isAdm = currentUser.role === 'admin';
       const dispName = escHtml(currentUser.name || currentUser.full_name || currentUser.email);
+      const dispEmail = escHtml(currentUser.email || '');
+      const initials = escHtml(getInitials(currentUser.name || currentUser.full_name, currentUser.email));
       slot.innerHTML = `
-        <span class="auth-user-chip">
-          <span style="max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${dispName}</span>
-          <span class="auth-role-badge ${isAdm ? 'auth-role-admin' : 'auth-role-member'}">${escHtml(currentUser.role)}</span>
-        </span>
-        <button id="btn-topbar-signout" class="btn btn-sm btn-ghost" onclick="logoutUser()">${t.authSignOut || 'Sign Out'}</button>`;
+        <div class="acct-wrap">
+          <button id="btn-acct-menu" class="acct-avatar-btn" onclick="toggleAccountDropdown()" aria-haspopup="menu" aria-label="Account menu">
+            <span class="acct-circle">${initials}</span>
+            <span style="max-width:92px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${dispName}</span>
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="opacity:0.65;"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+          <div id="acct-dropdown" class="acct-dropdown" role="menu">
+            <div style="padding:12px 14px;background:var(--obsidian);border-bottom:1px solid var(--hairline);">
+              <div style="font-size:13px;font-weight:600;color:var(--white);">${dispName}</div>
+              <div class="mono ltr" style="font-size:10px;color:var(--silver);margin-top:2px;overflow:hidden;text-overflow:ellipsis;">${dispEmail}</div>
+            </div>
+            <button class="acct-menu-item" onclick="closeAccountDropdown();toggleNotifDropdown(true);">
+              <span>Alert Preferences</span>
+              <span class="mono" style="font-size:9.5px;color:var(--silver);">${(currentUser.alert_pref || notifPref || 'all').toUpperCase()}</span>
+            </button>
+            ${isAdm ? `
+              <button class="acct-menu-item" onclick="closeAccountDropdown();switchTab('admin');">
+                <span>Admin Console</span>
+                <span class="mono" style="font-size:9px;color:var(--gold-bright);">ADMIN</span>
+              </button>` : ''}
+            <button id="btn-topbar-signout" class="acct-menu-item" onclick="closeAccountDropdown();logoutUser();" style="color:var(--silver);">
+              <span>${t.authSignOut || 'Sign Out'}</span>
+            </button>
+          </div>
+        </div>`;
+    }
+
+    function toggleAccountDropdown() {
+      const dd = document.getElementById('acct-dropdown');
+      if (!dd) return;
+      document.getElementById('notif-dropdown')?.classList.remove('open');
+      dd.classList.toggle('open');
+    }
+    function closeAccountDropdown() {
+      document.getElementById('acct-dropdown')?.classList.remove('open');
+    }
+
+    async function handleOAuthReturn() {
+      const hash = window.location.hash || '';
+      if (!hash.includes('access_token=')) return;
+      const params = new URLSearchParams(hash.replace(/^#/, ''));
+      const token = params.get('access_token');
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+      if (!token) return;
+      try {
+        const res = await fetch('/api/auth/google-session', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ access_token: token })
+        });
+        if (res.ok) {
+          const data = await res.json();
+          currentUser = data.user;
+          if (currentUser?.alert_pref) {
+            notifPref = currentUser.alert_pref;
+            _ls.set('uw_notif_pref', notifPref);
+          }
+          renderTopbarAuth();
+          renderNotificationBell();
+        }
+      } catch {}
+    }
+
+    async function startGoogleOAuth() {
+      const eBox = document.getElementById('auth-error-box');
+      if (eBox) eBox.classList.add('hidden');
+      try {
+        const res = await fetch('/api/auth/config');
+        const data = await res.json();
+        if (data.google_oauth_available && data.google_auth_url) {
+          window.location.href = data.google_auth_url;
+          return;
+        }
+        throw new Error('Google sign-in is not yet enabled on this server.');
+      } catch (err) {
+        if (eBox) { eBox.textContent = err.message || 'Google OAuth unavailable.'; eBox.classList.remove('hidden'); }
+      }
+    }
+
+    function toggleAuthPwVis() {
+      const inp = document.getElementById('auth-password');
+      const btn = document.getElementById('auth-pw-toggle');
+      if (!inp || !btn) return;
+      const show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      btn.textContent = show ? 'Hide' : 'Show';
+    }
+
+    function evaluatePassword(pw) {
+      return {
+        len: pw.length >= 8,
+        up: /[A-Z]/.test(pw) && /[a-z]/.test(pw),
+        num: /[0-9]/.test(pw),
+        sym: /[^A-Za-z0-9]/.test(pw)
+      };
+    }
+
+    function updatePwStrength() {
+      const box = document.getElementById('pw-strength-box');
+      if (!box) return;
+      if (authModalMode !== 'register') { box.classList.add('hidden'); return; }
+      box.classList.remove('hidden');
+      const pw = document.getElementById('auth-password')?.value || '';
+      const r = evaluatePassword(pw);
+      const score = [r.len, r.up, r.num, r.sym].filter(Boolean).length;
+      const setRule = (id, ok, txt) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.className = `pw-rule ${ok ? 'ok' : ''}`;
+        el.innerHTML = `${ok ? '&#10003;' : '&circ;'} ${txt}`;
+      };
+      setRule('pwr-len', r.len, '8+ characters');
+      setRule('pwr-up', r.up, 'Upper & lowercase');
+      setRule('pwr-num', r.num, 'Number (0-9)');
+      setRule('pwr-sym', r.sym, 'Symbol (!@#$)');
+      const bar = document.getElementById('pw-bar-fill');
+      if (bar) {
+        bar.style.width = `${score * 25}%`;
+        bar.style.background = score <= 1 ? 'var(--crimson-bright)' : score <= 3 ? 'var(--amber)' : 'var(--gold-bright)';
+      }
     }
 
     async function loadCurrentUser() {
@@ -4516,11 +4722,21 @@
         const res = await fetch('/api/auth/me', { credentials: 'same-origin' });
         const data = await res.json();
         currentUser = data.authenticated ? data.user : null;
+        if (currentUser?.alert_pref) {
+          notifPref = currentUser.alert_pref;
+          _ls.set('uw_notif_pref', notifPref);
+        }
       } catch {
         currentUser = null;
       }
       renderTopbarAuth();
-      if (currentTab === 'admin') renderAdminPanel();
+      renderNotificationBell();
+      if (window.location.hash === '#admin') {
+        if (currentUser && currentUser.role === 'admin') switchTab('admin');
+        else openAuthModal('login', 'Administrator sign-in required.');
+      } else if (currentTab === 'admin') {
+        renderAdminPanel();
+      }
     }
 
     function openAuthModal(mode = 'login', notice = '') {
@@ -4547,8 +4763,10 @@
       document.getElementById('auth-tab-register').className = `btn btn-sm ${authModalMode === 'register' ? 'btn-gold' : 'btn-outline'}`;
       document.getElementById('auth-name-wrap').classList.toggle('hidden', authModalMode !== 'register');
       document.getElementById('auth-name').required = authModalMode === 'register';
+      document.getElementById('auth-password').setAttribute('autocomplete', authModalMode === 'register' ? 'new-password' : 'current-password');
       document.getElementById('auth-submit-btn').textContent = authModalMode === 'register' ? (t.authRegister || 'Create Account') : (t.authSignIn || 'Sign In');
       document.getElementById('auth-error-box')?.classList.add('hidden');
+      updatePwStrength();
     }
 
     async function submitAuthForm(ev) {
@@ -4559,6 +4777,18 @@
       const password = document.getElementById('auth-password').value;
       const full_name = document.getElementById('auth-name').value.trim();
       if (eBox) eBox.classList.add('hidden');
+
+      if (authModalMode === 'register') {
+        const r = evaluatePassword(password);
+        if (!r.len || !r.up || !r.num || !r.sym) {
+          if (eBox) {
+            eBox.textContent = 'Please use a strong password: 8+ characters with uppercase, lowercase, a number, and a symbol.';
+            eBox.classList.remove('hidden');
+          }
+          return;
+        }
+      }
+
       btn.disabled = true;
       try {
         const endpoint = authModalMode === 'register' ? '/api/auth/register' : '/api/auth/login';
@@ -4571,10 +4801,16 @@
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Authentication failed');
         currentUser = data.user;
+        if (currentUser?.alert_pref) {
+          notifPref = currentUser.alert_pref;
+          _ls.set('uw_notif_pref', notifPref);
+        }
         document.getElementById('auth-form').reset();
         closeAuthModal();
         renderTopbarAuth();
-        if (currentTab === 'admin') renderAdminPanel();
+        renderNotificationBell();
+        if (window.location.hash === '#admin' && currentUser.role === 'admin') switchTab('admin');
+        else if (currentTab === 'admin') renderAdminPanel();
         if (currentTab === 'support') loadSupportInbox();
       } catch (err) {
         if (eBox) { eBox.textContent = err.message || 'Authentication error'; eBox.classList.remove('hidden'); }
@@ -4586,8 +4822,9 @@
     async function logoutUser() {
       try { await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }); } catch {}
       currentUser = null;
+      if (window.location.hash === '#admin') history.replaceState(null, '', window.location.pathname);
       renderTopbarAuth();
-      if (currentTab === 'admin') renderAdminPanel();
+      renderNotificationBell();
       if (currentTab === 'support') loadSupportInbox();
     }
 
@@ -4715,7 +4952,7 @@
       renderAdminPanel();
     }
 
-    /* ================= LIVE NOTIFICATION CENTER ================= */
+    /* ================= LIVE NOTIFICATION CENTER (USER-LINKED) ================= */
     function renderNotificationBell() {
       const t = T();
       const unread = notifications.filter(n => n.unread).length;
@@ -4723,10 +4960,30 @@
       document.getElementById('notif-badge').style.display = unread ? '' : 'none';
       const prefBox = document.getElementById('notif-pref-box');
       if (prefBox) {
-        const opts = [['all', t.notifPrefAll], ['direct', t.notifPrefDirect], ['indirect', t.notifPrefIndirect], ['off', t.notifPrefOff]];
-        prefBox.innerHTML = `<div class="mono" style="font-size:9px;letter-spacing:0.1em;color:var(--gold);margin-bottom:6px;">${t.notifPrefHead}</div>
-          <div style="display:flex;flex-wrap:wrap;gap:5px;">${opts.map(([k, l]) =>
-            `<button class="pill ${notifPref === k ? 'active' : ''}" style="padding:4px 9px;" onclick="setNotifPref('${k}')">${l}</button>`).join('')}</div>`;
+        if (!currentUser) {
+          prefBox.innerHTML = `
+            <div style="display:grid;gap:8px;padding:2px 0;">
+              <div class="mono" style="font-size:9px;letter-spacing:0.1em;color:var(--silver);">PERSONAL NEWS ALERTS</div>
+              <div style="font-size:12px;color:var(--alabaster);line-height:1.5;">
+                Sign in to receive breaking news alerts directly to your email and save your alert preferences.
+              </div>
+              <button class="btn btn-sm btn-gold" style="width:100%;" onclick="document.getElementById('notif-dropdown').classList.remove('open');openAuthModal('login', 'Sign in or create an account to activate email news alerts.');">${t.authSignIn || 'Sign In'} / ${t.authRegister || 'Create Account'}</button>
+            </div>`;
+        } else {
+          const emailOn = currentUser.email_alerts_enabled !== false && notifPref !== 'off';
+          const opts = [['all', t.notifPrefAll], ['direct', t.notifPrefDirect], ['indirect', t.notifPrefIndirect], ['off', t.notifPrefOff]];
+          prefBox.innerHTML = `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+              <div style="min-width:0;">
+                <div class="mono" style="font-size:9px;letter-spacing:0.1em;color:var(--silver);">${t.notifPrefHead}</div>
+                <div class="mono ltr" style="font-size:10px;color:var(--gold-bright);margin-top:2px;overflow:hidden;text-overflow:ellipsis;">${escHtml(currentUser.email)}</div>
+              </div>
+              <button class="pill ${emailOn ? 'active' : ''}" style="padding:3px 8px;font-size:9px;" onclick="toggleUserEmailAlerts()">${emailOn ? 'Email: ON' : 'Email: OFF'}</button>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:5px;">${opts.map(([k, l]) =>
+              `<button class="pill ${notifPref === k ? 'active' : ''}" style="padding:4px 9px;" onclick="setNotifPref('${k}')">${l}</button>`).join('')}</div>
+            <div id="notif-save-msg" class="mono" style="font-size:9px;color:var(--silver);margin-top:6px;"></div>`;
+        }
       }
       const list = document.getElementById('notif-list');
       if (!notifications.length) {
@@ -4735,15 +4992,16 @@
       }
       list.innerHTML = notifications.slice(0, 8).map(n => `
         <a href="${n.url || '#'}" target="_blank" rel="noopener noreferrer"
-          style="display:block;padding:11px 14px;border-bottom:1px solid var(--hairline);background:${n.unread ? 'rgba(196,73,86,0.08)' : 'transparent'};">
-          <div class="ltr" style="font-size:12.5px;font-weight:600;color:var(--white);line-height:1.38;">${n.headline}</div>
-          <div class="mono ltr" style="margin-top:4px;font-size:9.5px;color:var(--gold-bright);">${n.meta}</div>
+          style="display:block;padding:11px 14px;border-bottom:1px solid var(--hairline);background:${n.unread ? 'rgba(184,82,92,0.08)' : 'transparent'};">
+          <div class="ltr" style="font-size:12.5px;font-weight:600;color:var(--white);line-height:1.38;">${escHtml(n.headline)}</div>
+          <div class="mono ltr" style="margin-top:4px;font-size:9.5px;color:var(--silver);">${escHtml(n.meta)}</div>
         </a>`).join('');
     }
 
-    function toggleNotifDropdown() {
+    function toggleNotifDropdown(forceOpen) {
+      closeAccountDropdown();
       const dd = document.getElementById('notif-dropdown');
-      const willOpen = !dd.classList.contains('open');
+      const willOpen = typeof forceOpen === 'boolean' ? forceOpen : !dd.classList.contains('open');
       dd.classList.toggle('open', willOpen);
       if (willOpen) {
         notifications.forEach(n => n.unread = false);
@@ -4753,17 +5011,72 @@
     }
 
     async function enableBrowserNotifications() {
+      if (!currentUser) {
+        document.getElementById('notif-dropdown')?.classList.remove('open');
+        openAuthModal('login', 'Sign in to enable personal browser & email breaking news alerts.');
+        return;
+      }
       if (!('Notification' in window)) {
         showToast('In-App Live Alerts Active', 'Desktop notifications unsupported in this window; in-app alerts are active.');
         return;
       }
       const perm = await Notification.requestPermission();
       if (perm === 'granted') {
-        showToast('Live Breaking Alerts Enabled', 'Automatic desktop & in-app alerts are active for new global reports.');
+        showToast('Live Breaking Alerts Enabled', `Alerts linked to ${currentUser.email}.`);
         new Notification('UMMAH WATCH Alerts Active', { body: 'Live global & Muslim-world breaking intelligence alerts are now active.' });
       } else {
-        showToast('In-App Alerts Active', 'Desktop permission was declined; in-app breaking alerts remain active.');
+        showToast('In-App & Email Alerts Active', `Alerts linked to ${currentUser.email}.`);
       }
+    }
+
+    async function saveUserAlertPrefs(pref, emailEnabled) {
+      if (!currentUser) return;
+      try {
+        const res = await fetch('/api/alerts/preferences', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ alert_pref: pref, email_alerts_enabled: emailEnabled })
+        });
+        if (res.ok) {
+          currentUser.alert_pref = pref;
+          currentUser.email_alerts_enabled = emailEnabled;
+          const msg = document.getElementById('notif-save-msg');
+          if (msg) msg.textContent = `Saved to account (${currentUser.email})`;
+          renderTopbarAuth();
+        }
+      } catch {}
+    }
+
+    function toggleUserEmailAlerts() {
+      if (!currentUser) { openAuthModal('login'); return; }
+      const next = !(currentUser.email_alerts_enabled !== false && notifPref !== 'off');
+      if (next && notifPref === 'off') notifPref = 'all';
+      currentUser.email_alerts_enabled = next;
+      _ls.set('uw_notif_pref', notifPref);
+      renderNotificationBell();
+      saveUserAlertPrefs(notifPref, next);
+    }
+
+    function setNotifPref(pref) {
+      if (!currentUser) {
+        document.getElementById('notif-dropdown')?.classList.remove('open');
+        openAuthModal('login', 'Sign in to customize and save your news alert filters.');
+        return;
+      }
+      notifPref = pref;
+      _ls.set('uw_notif_pref', pref);
+      const emailOn = pref !== 'off' ? (currentUser.email_alerts_enabled !== false) : false;
+      currentUser.alert_pref = pref;
+      currentUser.email_alerts_enabled = emailOn;
+      renderNotificationBell();
+      saveUserAlertPrefs(pref, emailOn);
+    }
+
+    function triggerTestAlert() {
+      const sample = liveNewsArticles[0];
+      if (sample) pushLiveNotification(sample.headline, `${sample.publisher} · ${sample.impact_type.toUpperCase()}`, sample.url);
+      else pushLiveNotification('Live Intelligence Feed Monitoring Active', 'BBC World · Middle East · Asia · Africa · Guardian', '#');
     }
 
     function pushLiveNotification(headline, meta, url, id) {
@@ -4777,18 +5090,6 @@
       if ('Notification' in window && Notification.permission === 'granted') {
         new Notification('UMMAH WATCH', { body: `${headline} (${meta})`, tag: nid });
       }
-    }
-
-    function setNotifPref(pref) {
-      notifPref = pref;
-      _ls.set('uw_notif_pref', pref);
-      renderNotificationBell();
-    }
-
-    function triggerTestAlert() {
-      const sample = liveNewsArticles[0];
-      if (sample) pushLiveNotification(sample.headline, `${sample.publisher} · ${sample.impact_type.toUpperCase()}`, sample.url);
-      else pushLiveNotification('Live Intelligence Feed Monitoring Active', 'BBC World · Middle East · Asia · Africa · Guardian', '#');
     }
 
     let toastTimer = null;
@@ -4929,10 +5230,11 @@
 
     document.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openSearch(); }
-      if (e.key === 'Escape') { closeSearch(); closeDossier(); closeAuthModal(); document.getElementById('notif-dropdown').classList.remove('open'); }
+      if (e.key === 'Escape') { closeSearch(); closeDossier(); closeAuthModal(); closeAccountDropdown(); document.getElementById('notif-dropdown').classList.remove('open'); }
     });
 
-    window.addEventListener('DOMContentLoaded', () => {
+    window.addEventListener('DOMContentLoaded', async () => {
+      await handleOAuthReturn();
       loadCurrentUser();
       renderNotificationBell();
       renderGlobeInspector('PSE');

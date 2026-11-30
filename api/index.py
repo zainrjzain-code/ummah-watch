@@ -33,6 +33,7 @@ MAX_FILE_BYTES = 5 * 1024 * 1024
 ALLOWED_EXTS = {".pdf", ".jpg", ".jpeg", ".png", ".webp"}
 
 SUPABASE_URL = (os.environ.get("SUPABASE_URL") or os.environ.get("NEXT_PUBLIC_SUPABASE_URL") or "").rstrip("/")
+SUPABASE_PUBLISHABLE = (os.environ.get("SUPABASE_PUBLISHABLE_KEY") or os.environ.get("NEXT_PUBLIC_SUPABASE_ANON_KEY") or "").strip()
 SUPABASE_SECRET = (os.environ.get("SUPABASE_SECRET_KEY") or os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or "").strip()
 SESSION_SECRET = (os.environ.get("SESSION_SECRET") or "").strip() or hashlib.sha256(
     (SUPABASE_SECRET or "ummah-watch-fallback-dev-secret").encode("utf-8")
@@ -43,6 +44,37 @@ RESEND_API_KEY = (os.environ.get("RESEND_API_KEY") or "").strip()
 OWNER_ALERT_EMAIL = (os.environ.get("OWNER_ALERT_EMAIL") or "").strip()
 
 USE_SUPABASE = bool(SUPABASE_URL.startswith("https://") and SUPABASE_SECRET)
+LOGIN_ATTEMPTS = {}  # key -> [timestamps]
+COMMON_WEAK_PASSWORDS = {"password", "password1!", "12345678", "123456789", "qwerty123", "admin123", "ummah123"}
+
+
+def validate_strong_password(password: str):
+    if len(password) < 8:
+        return "Password must be at least 8 characters long."
+    if len(password) > 128:
+        return "Password is too long (max 128 characters)."
+    if not re.search(r"[A-Z]", password):
+        return "Password must include at least one uppercase letter (A-Z)."
+    if not re.search(r"[a-z]", password):
+        return "Password must include at least one lowercase letter (a-z)."
+    if not re.search(r"[0-9]", password):
+        return "Password must include at least one number (0-9)."
+    if not re.search(r"[^A-Za-z0-9]", password):
+        return "Password must include at least one symbol (e.g. @, #, $, !, %)."
+    if password.lower() in COMMON_WEAK_PASSWORDS:
+        return "This password is too common. Choose a stronger unique password."
+    return None
+
+
+def check_rate_limit(key: str, max_attempts=6, window_sec=600) -> bool:
+    now = time.time()
+    recent = [ts for ts in LOGIN_ATTEMPTS.get(key, []) if now - ts < window_sec]
+    LOGIN_ATTEMPTS[key] = recent
+    return len(recent) < max_attempts
+
+
+def record_failed_login(key: str):
+    LOGIN_ATTEMPTS.setdefault(key, []).append(time.time())
 
 RSS_SOURCES = [
     ("bbc-world", "BBC News World", "Global Public Broadcaster", "https://feeds.bbci.co.uk/news/world/rss.xml"),
@@ -201,9 +233,19 @@ def init_tmp_db():
             name TEXT NOT NULL,
             role TEXT NOT NULL DEFAULT 'user',
             password_hash TEXT NOT NULL,
+            auth_provider TEXT NOT NULL DEFAULT 'email',
+            alert_pref TEXT NOT NULL DEFAULT 'all',
+            email_alerts_enabled INTEGER NOT NULL DEFAULT 1,
             created_at TEXT NOT NULL
         )"""
     )
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(uw_users)").fetchall()]
+    if "alert_pref" not in cols:
+        conn.execute("ALTER TABLE uw_users ADD COLUMN alert_pref TEXT NOT NULL DEFAULT 'all'")
+    if "email_alerts_enabled" not in cols:
+        conn.execute("ALTER TABLE uw_users ADD COLUMN email_alerts_enabled INTEGER NOT NULL DEFAULT 1")
+    if "auth_provider" not in cols:
+        conn.execute("ALTER TABLE uw_users ADD COLUMN auth_provider TEXT NOT NULL DEFAULT 'email'")
     conn.execute(
         """CREATE TABLE IF NOT EXISTS intake_submissions (
             ref_id TEXT PRIMARY KEY,
@@ -316,6 +358,70 @@ def db_create_user(name: str, email: str, password: str):
     except sqlite3.IntegrityError:
         conn.close()
         return None, "An account with this email already exists."
+
+
+def db_update_user_alerts(email_addr: str, alert_pref: str, email_enabled: bool):
+    if USE_SUPABASE:
+        try:
+            sb_request(
+                "PATCH",
+                f"uw_users?email=eq.{urllib.parse.quote(email_addr)}",
+                {"alert_pref": alert_pref, "email_alerts_enabled": bool(email_enabled)},
+            )
+            return True
+        except Exception:
+            pass
+    init_tmp_db()
+    conn = sqlite3.connect(TMP_DB_PATH)
+    conn.execute(
+        "UPDATE uw_users SET alert_pref = ?, email_alerts_enabled = ? WHERE email = ?",
+        (alert_pref, 1 if email_enabled else 0, email_addr),
+    )
+    conn.commit()
+    conn.close()
+    return True
+
+
+def db_upsert_oauth_user(email_addr: str, name: str):
+    role = "admin" if hmac.compare_digest(email_addr, ADMIN_EMAIL) else "user"
+    existing = db_get_user_by_email(email_addr)
+    if existing:
+        return {
+            "id": existing.get("id"),
+            "email": existing["email"],
+            "name": existing.get("name") or name,
+            "role": existing.get("role", role),
+            "alert_pref": existing.get("alert_pref", "all"),
+            "email_alerts_enabled": bool(existing.get("email_alerts_enabled", True)),
+        }
+    rec = {
+        "email": email_addr,
+        "name": name or email_addr.split("@")[0],
+        "role": role,
+        "password_hash": hash_password(secrets.token_urlsafe(32)),
+        "auth_provider": "google",
+        "alert_pref": "all",
+        "email_alerts_enabled": True,
+        "created_at": now_iso(),
+    }
+    if USE_SUPABASE:
+        try:
+            rows = sb_request("POST", "uw_users", rec, {"Prefer": "return=representation"})
+            if rows:
+                u = rows[0]
+                return {"id": u.get("id"), "email": u["email"], "name": u["name"], "role": u["role"], "alert_pref": "all", "email_alerts_enabled": True}
+        except Exception:
+            pass
+    init_tmp_db()
+    conn = sqlite3.connect(TMP_DB_PATH)
+    cur = conn.execute(
+        "INSERT OR IGNORE INTO uw_users (email, name, role, password_hash, auth_provider, alert_pref, email_alerts_enabled, created_at) VALUES (?, ?, ?, ?, 'google', 'all', 1, ?)",
+        (rec["email"], rec["name"], rec["role"], rec["password_hash"], rec["created_at"]),
+    )
+    conn.commit()
+    uid = cur.lastrowid or 1
+    conn.close()
+    return {"id": uid, "email": rec["email"], "name": rec["name"], "role": rec["role"], "alert_pref": "all", "email_alerts_enabled": True}
 
 
 def db_list_users():
@@ -736,9 +842,42 @@ class handler(BaseHTTPRequestHandler):
             })
             return
 
+        if p == "/api/auth/config":
+            host = self.headers.get("Host", "ummah-watch.vercel.app")
+            scheme = "http" if host.startswith("127.0.0.1") or host.startswith("localhost") else "https"
+            redirect_to = f"{scheme}://{host}/"
+            google_url = (
+                f"{SUPABASE_URL}/auth/v1/authorize?provider=google&redirect_to={urllib.parse.quote(redirect_to, safe='')}"
+                if SUPABASE_URL else ""
+            )
+            self.send_json({
+                "status": "ok",
+                "google_oauth_available": bool(SUPABASE_URL and SUPABASE_PUBLISHABLE),
+                "google_auth_url": google_url,
+            })
+            return
+
         if p == "/api/auth/me":
             u = self.current_user()
+            if u:
+                row = db_get_user_by_email(u["email"])
+                u["alert_pref"] = (row or {}).get("alert_pref", "all")
+                u["email_alerts_enabled"] = bool((row or {}).get("email_alerts_enabled", True))
             self.send_json({"status": "ok", "authenticated": bool(u), "user": u})
+            return
+
+        if p == "/api/alerts/preferences":
+            u = self.current_user()
+            if not u:
+                self.send_json({"status": "error", "error": "Sign in required to view alert preferences."}, 401)
+                return
+            row = db_get_user_by_email(u["email"]) or {}
+            self.send_json({
+                "status": "ok",
+                "email": u["email"],
+                "alert_pref": row.get("alert_pref", "all"),
+                "email_alerts_enabled": bool(row.get("email_alerts_enabled", True)),
+            })
             return
 
         if p == "/api/admin/overview":
@@ -801,13 +940,19 @@ class handler(BaseHTTPRequestHandler):
             name = (body.get("name") or body.get("full_name") or "").strip()[:100]
             email_addr = (body.get("email") or "").strip().lower()[:140]
             password = body.get("password") or ""
-            if not name or "@" not in email_addr or len(password) < 8:
-                self.send_json({"status": "error", "error": "Name, valid email, and password (min 8 chars) are required."}, 400)
+            if not name or not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email_addr):
+                self.send_json({"status": "error", "error": "Please enter your full name and a valid email address."}, 400)
+                return
+            pw_err = validate_strong_password(password)
+            if pw_err:
+                self.send_json({"status": "error", "error": pw_err}, 400)
                 return
             user, err = db_create_user(name, email_addr, password)
             if err:
                 self.send_json({"status": "error", "error": err}, 409)
                 return
+            user["alert_pref"] = "all"
+            user["email_alerts_enabled"] = True
             tok = sign_session_token(user)
             self.send_json({"status": "ok", "user": user}, 201, [("Set-Cookie", self.make_cookie(tok))])
             return
@@ -819,21 +964,75 @@ class handler(BaseHTTPRequestHandler):
                 return
             email_addr = (body.get("email") or "").strip().lower()
             password = body.get("password") or ""
+            rl_key = f"{self.headers.get('X-Forwarded-For', 'local')}:{email_addr}"
+            if not check_rate_limit(rl_key):
+                self.send_json({"status": "error", "error": "Too many failed login attempts. Please wait 10 minutes and try again."}, 429)
+                return
 
             # Check env-configured primary Admin first using constant-time comparison
             if hmac.compare_digest(email_addr, ADMIN_EMAIL) and hmac.compare_digest(password, ADMIN_PASSWORD):
-                user = {"id": 1, "email": ADMIN_EMAIL, "name": "Platform Admin", "role": "admin"}
+                user = {"id": 1, "email": ADMIN_EMAIL, "name": "Platform Admin", "role": "admin", "alert_pref": "all", "email_alerts_enabled": True}
                 tok = sign_session_token(user)
                 self.send_json({"status": "ok", "user": user}, 200, [("Set-Cookie", self.make_cookie(tok))])
                 return
 
             row = db_get_user_by_email(email_addr)
             if not row or not verify_password(password, row.get("password_hash", "")):
+                record_failed_login(rl_key)
                 self.send_json({"status": "error", "error": "Invalid email or password."}, 401)
                 return
-            user = {"id": row["id"], "email": row["email"], "name": row["name"], "role": row["role"]}
+            user = {
+                "id": row["id"],
+                "email": row["email"],
+                "name": row["name"],
+                "role": row["role"],
+                "alert_pref": row.get("alert_pref", "all"),
+                "email_alerts_enabled": bool(row.get("email_alerts_enabled", True)),
+            }
             tok = sign_session_token(user)
             self.send_json({"status": "ok", "user": user}, 200, [("Set-Cookie", self.make_cookie(tok))])
+            return
+
+        if p == "/api/auth/google-session":
+            body = self.read_json_body(65536)
+            access_token = (body or {}).get("access_token", "").strip()
+            if not access_token or not SUPABASE_URL or not SUPABASE_PUBLISHABLE:
+                self.send_json({"status": "error", "error": "Google OAuth is not configured."}, 400)
+                return
+            try:
+                req = urllib.request.Request(
+                    f"{SUPABASE_URL}/auth/v1/user",
+                    headers={"apikey": SUPABASE_PUBLISHABLE, "Authorization": f"Bearer {access_token}"},
+                    method="GET",
+                )
+                with urllib.request.urlopen(req, timeout=8) as resp:
+                    sb_user = json.loads(resp.read().decode("utf-8"))
+                g_email = (sb_user.get("email") or "").strip().lower()
+                meta = sb_user.get("user_metadata") or {}
+                g_name = (meta.get("full_name") or meta.get("name") or g_email.split("@")[0]).strip()[:100]
+                if not g_email:
+                    self.send_json({"status": "error", "error": "Verified Google email not returned."}, 401)
+                    return
+                user = db_upsert_oauth_user(g_email, g_name)
+                tok = sign_session_token(user)
+                self.send_json({"status": "ok", "user": user}, 200, [("Set-Cookie", self.make_cookie(tok))])
+            except Exception:
+                self.send_json({"status": "error", "error": "Could not verify Google OAuth session."}, 401)
+            return
+
+        if p == "/api/alerts/preferences":
+            u = self.current_user()
+            if not u:
+                self.send_json({"status": "error", "error": "Sign in required to save alert preferences."}, 401)
+                return
+            body = self.read_json_body(16384) or {}
+            pref = (body.get("alert_pref") or "all").strip().lower()
+            if pref not in ("all", "direct", "indirect", "off"):
+                self.send_json({"status": "error", "error": "Invalid alert preference."}, 400)
+                return
+            email_en = bool(body.get("email_alerts_enabled", pref != "off"))
+            db_update_user_alerts(u["email"], pref, email_en)
+            self.send_json({"status": "ok", "email": u["email"], "alert_pref": pref, "email_alerts_enabled": email_en})
             return
 
         if p == "/api/auth/logout":

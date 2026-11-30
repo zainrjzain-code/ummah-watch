@@ -8,8 +8,16 @@ CREATE TABLE IF NOT EXISTS public.uw_users (
   name TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
   password_hash TEXT NOT NULL,
+  auth_provider TEXT NOT NULL DEFAULT 'email',
+  alert_pref TEXT NOT NULL DEFAULT 'all' CHECK (alert_pref IN ('all', 'direct', 'indirect', 'off')),
+  email_alerts_enabled BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Safe migration if uw_users already exists from earlier run
+ALTER TABLE public.uw_users ADD COLUMN IF NOT EXISTS auth_provider TEXT NOT NULL DEFAULT 'email';
+ALTER TABLE public.uw_users ADD COLUMN IF NOT EXISTS alert_pref TEXT NOT NULL DEFAULT 'all';
+ALTER TABLE public.uw_users ADD COLUMN IF NOT EXISTS email_alerts_enabled BOOLEAN NOT NULL DEFAULT TRUE;
 
 ALTER TABLE public.uw_users ENABLE ROW LEVEL SECURITY;
 -- Zero public access to password hashes; accessed strictly server-side via Service Secret key.
@@ -44,7 +52,6 @@ CREATE TABLE IF NOT EXISTS public.intake_submissions (
 
 CREATE INDEX IF NOT EXISTS idx_intake_created ON public.intake_submissions (created_at DESC);
 ALTER TABLE public.intake_submissions ENABLE ROW LEVEL SECURITY;
--- Strict RLS enabled with zero anon policies: all reads/writes validated by server API + RBAC.
 
 -- Grant service_role privileges for server-side Vercel API (sb_secret key)
 GRANT USAGE ON SCHEMA public TO service_role;
