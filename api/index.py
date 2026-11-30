@@ -401,7 +401,7 @@ def db_upsert_oauth_user(email_addr: str, name: str):
             "id": existing.get("id"),
             "email": existing["email"],
             "name": existing.get("name") or name,
-            "role": existing.get("role", role),
+            "role": "admin" if hmac.compare_digest(email_addr, ADMIN_EMAIL) else existing.get("role", role),
             "alert_pref": existing.get("alert_pref", "all"),
             "email_alerts_enabled": bool(existing.get("email_alerts_enabled", True)),
         }
@@ -508,6 +508,149 @@ def validate_file_magic(raw: bytes, ext: str) -> bool:
     return False
 
 
+def esc_html(v: str) -> str:
+    return (
+        str(v or "")
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+    )
+
+
+def build_news_email_html(user_name: str, articles: list, is_test=False) -> str:
+    app_url = "https://ummah-watch.vercel.app"
+    date_str = datetime.now(timezone.utc).strftime("%B %d, %Y")
+    kicker = "ALERT VERIFICATION" if is_test else "DAILY INTELLIGENCE BRIEFING"
+    headline_title = (
+        "Your UMMAH WATCH News Alerts Are Active"
+        if is_test
+        else "Today’s Verified Muslim-World &amp; Global Briefing"
+    )
+    intro = (
+        f"Assalamu Alaikum {esc_html(user_name or 'Reader')}, this confirms your personal news alerts are active. Here are the latest verified developments from our live international wire:"
+        if is_test
+        else f"Assalamu Alaikum {esc_html(user_name or 'Reader')}, here are the top verified developments directly and indirectly impacting the Muslim world today:"
+    )
+
+    cards_html = []
+    for a in articles[:5]:
+        imp = (a.get("impact_type") or "direct").upper()
+        imp_bg = "#261519" if imp == "DIRECT" else "#171A21"
+        imp_fg = "#D4848C" if imp == "DIRECT" else "#D6BC88"
+        title = esc_html(a.get("headline", ""))
+        pub = esc_html(a.get("publisher", "International Wire"))
+        country = esc_html(a.get("primary_country", "Global"))
+        why = esc_html((a.get("impact_explanation") or a.get("summary") or "")[:180])
+        url = esc_html(a.get("url") or app_url)
+        cards_html.append(
+            f"""
+            <tr>
+              <td style="padding:18px 22px;background:#111318;border:1px solid #222630;border-radius:4px;">
+                <table width="100%" cellpadding="0" cellspacing="0" border="0">
+                  <tr>
+                    <td>
+                      <span style="display:inline-block;padding:2px 8px;background:{imp_bg};color:{imp_fg};font-family:'Courier New',monospace;font-size:10px;letter-spacing:0.08em;border-radius:2px;font-weight:700;">{imp} IMPACT</span>
+                      <span style="font-family:'Courier New',monospace;font-size:10px;color:#8E939E;margin-left:8px;">{country} &middot; {pub}</span>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding-top:8px;">
+                      <a href="{url}" target="_blank" style="color:#F5F4F0;font-family:Georgia,'Times New Roman',serif;font-size:18px;font-weight:600;line-height:1.35;text-decoration:none;">{title}</a>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding-top:6px;color:#B9BDC7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:13px;line-height:1.55;">{why}</td>
+                  </tr>
+                  <tr>
+                    <td style="padding-top:10px;">
+                      <a href="{url}" target="_blank" style="color:#C2A46B;font-family:'Courier New',monospace;font-size:11px;text-decoration:none;font-weight:600;">Read verified source &rarr;</a>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <tr><td style="height:12px;"></td></tr>
+            """
+        )
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width,initial-scale=1.0" /><title>UMMAH WATCH Briefing</title></head>
+<body style="margin:0;padding:0;background:#08090B;color:#D8DAE0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#08090B;padding:28px 12px;">
+    <tr>
+      <td align="center">
+        <table width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#0D0F14;border:1px solid #20242E;border-radius:4px;overflow:hidden;">
+          <!-- Brand Header -->
+          <tr>
+            <td style="padding:22px 26px;background:#08090B;border-bottom:1px solid #20242E;">
+              <table width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td valign="middle">
+                    <a href="{app_url}" target="_blank" style="text-decoration:none;">
+                      <table cellpadding="0" cellspacing="0" border="0">
+                        <tr>
+                          <td width="34" height="34" align="center" valign="middle" style="border:1.5px solid #F5F4F0;border-radius:50%;color:#F5F4F0;font-family:Georgia,serif;font-size:16px;font-weight:700;line-height:32px;">&#10022;</td>
+                          <td style="padding-left:12px;">
+                            <div style="font-family:Georgia,'Times New Roman',serif;font-size:18px;font-weight:700;letter-spacing:0.14em;color:#F5F4F0;line-height:1;">UMMAH WATCH</div>
+                            <div style="font-family:'Courier New',monospace;font-size:9px;letter-spacing:0.18em;color:#8E939E;margin-top:4px;">GLOBAL OBSERVATORY</div>
+                          </td>
+                        </tr>
+                      </table>
+                    </a>
+                  </td>
+                  <td align="right" valign="middle" style="font-family:'Courier New',monospace;font-size:10px;color:#C2A46B;letter-spacing:0.08em;">{date_str}</td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Hero Intro -->
+          <tr>
+            <td style="padding:26px 26px 14px;">
+              <div style="font-family:'Courier New',monospace;font-size:10px;letter-spacing:0.14em;color:#8E939E;">{kicker}</div>
+              <h1 style="margin:8px 0 10px;font-family:Georgia,'Times New Roman',serif;font-size:26px;font-weight:600;color:#F5F4F0;line-height:1.2;">{headline_title}</h1>
+              <p style="margin:0;font-size:13.5px;color:#B9BDC7;line-height:1.6;">{intro}</p>
+            </td>
+          </tr>
+
+          <!-- Story Cards -->
+          <tr>
+            <td style="padding:8px 26px 6px;">
+              <table width="100%" cellpadding="0" cellspacing="0" border="0">
+                {''.join(cards_html)}
+              </table>
+            </td>
+          </tr>
+
+          <!-- Primary App CTA -->
+          <tr>
+            <td align="center" style="padding:14px 26px 28px;">
+              <a href="{app_url}" target="_blank" style="display:inline-block;padding:12px 26px;background:#C2A46B;color:#08090B;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:13px;font-weight:700;letter-spacing:0.03em;text-decoration:none;border-radius:3px;">Open UMMAH WATCH Observatory &rarr;</a>
+            </td>
+          </tr>
+
+          <!-- Clean Footer -->
+          <tr>
+            <td style="padding:18px 26px;background:#08090B;border-top:1px solid #20242E;text-align:center;font-size:11.5px;color:#8E939E;line-height:1.6;">
+              <div>You are receiving this briefing because email alerts are enabled on your UMMAH WATCH account.</div>
+              <div style="margin-top:8px;">
+                <a href="{app_url}" style="color:#C2A46B;text-decoration:none;">Open App</a> &nbsp;&middot;&nbsp;
+                <a href="{app_url}/privacy" style="color:#8E939E;text-decoration:none;">Privacy Policy</a> &nbsp;&middot;&nbsp;
+                <a href="{app_url}/terms" style="color:#8E939E;text-decoration:none;">Terms of Use</a>
+              </div>
+              <div style="margin-top:6px;font-family:'Courier New',monospace;font-size:10px;color:#626773;">&copy; 2026 UMMAH WATCH &middot; 57 Majority Nations &amp; Global Muslim Communities</div>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>"""
+
+
 def send_news_alert_email(to_email: str, user_name: str, articles: list, is_test=False):
     if not RESEND_API_KEY:
         return False, "Email delivery (RESEND_API_KEY) is not configured yet on Vercel."
@@ -515,18 +658,18 @@ def send_news_alert_email(to_email: str, user_name: str, articles: list, is_test
         return False, "Missing recipient email."
     top = articles[:5]
     lines = [
-        f"Salam {user_name or 'Reader'},",
+        f"Assalamu Alaikum {user_name or 'Reader'},",
         "",
-        "This is a live test alert from UMMAH WATCH confirming your email news alerts are active." if is_test
-        else "Here are the latest verified Muslim-world & global impact headlines from UMMAH WATCH:",
+        "UMMAH WATCH — Daily Live Intelligence Briefing (https://ummah-watch.vercel.app)",
         "",
     ]
     for i, a in enumerate(top, 1):
         lines.append(f"{i}. [{a.get('impact_type','direct').upper()}] {a.get('headline','')}")
         lines.append(f"   Source: {a.get('publisher','')} | {a.get('url','')}")
         lines.append("")
-    lines.append("Manage your alert preferences anytime at https://ummah-watch.vercel.app")
-    subject = "[UMMAH WATCH] Test News Alert — Email Delivery Active" if is_test else "[UMMAH WATCH] Daily Live Intelligence Briefing"
+    lines.append("Open UMMAH WATCH: https://ummah-watch.vercel.app")
+    subject = "UMMAH WATCH — Your Live News Alerts Are Active" if is_test else "UMMAH WATCH — Daily Muslim-World Intelligence Briefing"
+    html_body = build_news_email_html(user_name, top, is_test=is_test)
     try:
         req = urllib.request.Request(
             "https://api.resend.com/emails",
@@ -534,6 +677,7 @@ def send_news_alert_email(to_email: str, user_name: str, articles: list, is_test
                 "from": "UMMAH WATCH <onboarding@resend.dev>",
                 "to": [to_email],
                 "subject": subject,
+                "html": html_body,
                 "text": "\n".join(lines),
             }).encode("utf-8"),
             headers={"Authorization": f"Bearer {RESEND_API_KEY}", "Content-Type": "application/json", "User-Agent": "UmmahWatch/1.0"},
