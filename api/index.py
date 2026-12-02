@@ -18,6 +18,7 @@ import json
 import os
 import re
 import secrets
+import smtplib
 import sqlite3
 import sys
 import time
@@ -26,6 +27,8 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler
 
@@ -46,6 +49,10 @@ ADMIN_EMAIL = (os.environ.get("ADMIN_EMAIL") or "admin@ummahwatch.org").strip().
 ADMIN_PASSWORD = (os.environ.get("ADMIN_PASSWORD") or "UmmahAdmin@2026").strip()
 RESEND_API_KEY = (os.environ.get("RESEND_API_KEY") or "").strip()
 OWNER_ALERT_EMAIL = (os.environ.get("OWNER_ALERT_EMAIL") or "").strip()
+SMTP_HOST = (os.environ.get("SMTP_HOST") or "smtp.gmail.com").strip()
+SMTP_PORT = int(os.environ.get("SMTP_PORT") or "465")
+SMTP_USER = (os.environ.get("SMTP_USER") or "").strip()
+SMTP_PASS = (os.environ.get("SMTP_PASS") or "").strip()
 GOOGLE_CLIENT_ID = (os.environ.get("GOOGLE_CLIENT_ID") or "").strip()
 GOOGLE_CLIENT_SECRET = (os.environ.get("GOOGLE_CLIENT_SECRET") or "").strip()
 CRON_SECRET = (os.environ.get("CRON_SECRET") or "").strip()
@@ -363,20 +370,40 @@ def db_get_user_by_email(email: str):
     return dict(r) if r else None
 
 
+def sb_insert_user_safe(rec: dict):
+    """Insert into Supabase uw_users resiliently whether column is 'name' or 'full_name'."""
+    try:
+        return sb_request("POST", "uw_users", rec, {"Prefer": "return=representation"})
+    except urllib.error.HTTPError as e:
+        if e.code == 400:
+            # Retry without 'name' (or with 'full_name') if schema differs
+            alt = {k: v for k, v in rec.items() if k != "name"}
+            alt["full_name"] = rec.get("name", "")
+            try:
+                return sb_request("POST", "uw_users", alt, {"Prefer": "return=representation"})
+            except urllib.error.HTTPError:
+                alt2 = {k: v for k, v in rec.items() if k not in ("name", "full_name")}
+                return sb_request("POST", "uw_users", alt2, {"Prefer": "return=representation"})
+        raise
+
+
 def db_create_user(name: str, email: str, password: str):
     rec = {
         "email": email,
         "name": name,
         "role": "user",
         "password_hash": hash_password(password),
+        "auth_provider": "email",
+        "alert_pref": "all",
+        "email_alerts_enabled": True,
         "created_at": now_iso(),
     }
     if USE_SUPABASE:
         try:
-            rows = sb_request("POST", "uw_users", rec, {"Prefer": "return=representation"})
+            rows = sb_insert_user_safe(rec)
             if rows:
                 u = rows[0]
-                return {"id": u.get("id"), "email": u["email"], "name": u["name"], "role": u["role"]}, None
+                return {"id": u.get("id"), "email": u["email"], "name": u.get("name") or u.get("full_name") or name, "role": u.get("role", "user")}, None
         except urllib.error.HTTPError as e:
             if e.code == 409:
                 return None, "An account with this email already exists."
@@ -410,9 +437,7 @@ def db_update_user_alerts(email_addr: str, alert_pref: str, email_enabled: bool)
                 )
             else:
                 role = "admin" if hmac.compare_digest(email_addr, ADMIN_EMAIL) else "user"
-                sb_request(
-                    "POST",
-                    "uw_users",
+                sb_insert_user_safe(
                     {
                         "email": email_addr,
                         "name": "Platform Admin" if role == "admin" else email_addr.split("@")[0],
@@ -422,7 +447,7 @@ def db_update_user_alerts(email_addr: str, alert_pref: str, email_enabled: bool)
                         "alert_pref": alert_pref,
                         "email_alerts_enabled": bool(email_enabled),
                         "created_at": now_iso(),
-                    },
+                    }
                 )
             return True
         except Exception:
@@ -451,7 +476,7 @@ def minutes_since_last_news_email() -> float:
 
 
 def dispatch_news_emails_for_articles(notify_articles: list, is_test=False) -> int:
-    if not (RESEND_API_KEY and notify_articles):
+    if not ((SMTP_USER and SMTP_PASS) or RESEND_API_KEY) or not notify_articles:
         return 0
     emails_sent = 0
     notified = set()
@@ -497,10 +522,10 @@ def db_upsert_oauth_user(email_addr: str, name: str):
     }
     if USE_SUPABASE:
         try:
-            rows = sb_request("POST", "uw_users", rec, {"Prefer": "return=representation"})
+            rows = sb_insert_user_safe(rec)
             if rows:
                 u = rows[0]
-                return {"id": u.get("id"), "email": u["email"], "name": u["name"], "role": u["role"], "alert_pref": "all", "email_alerts_enabled": True}
+                return {"id": u.get("id"), "email": u["email"], "name": u.get("name") or u.get("full_name") or rec["name"], "role": u.get("role", role), "alert_pref": "all", "email_alerts_enabled": True}
         except Exception:
             pass
     init_tmp_db()
@@ -749,11 +774,53 @@ def build_news_email_html(user_name: str, articles: list, is_test=False) -> str:
 </html>"""
 
 
-def send_news_alert_email(to_email: str, user_name: str, articles: list, is_test=False):
-    if not RESEND_API_KEY:
-        return False, "Email delivery (RESEND_API_KEY) is not configured yet on Vercel."
+def send_email_universal(to_email: str, subject: str, html_body: str, text_body: str):
+    """
+    Universal email sender:
+      1. Primary: Free Gmail SMTP SSL (SMTP_USER + SMTP_PASS) -> delivers to ANY user worldwide (zero domain needed!).
+      2. Fallback: Resend API (RESEND_API_KEY) -> delivers to verified domain or owner email.
+    """
     if not to_email:
         return False, "Missing recipient email."
+    if SMTP_USER and SMTP_PASS:
+        try:
+            msg = MIMEMultipart("alternative")
+            msg["Subject"] = subject
+            msg["From"] = f"UMMAH WATCH <{SMTP_USER}>"
+            msg["To"] = to_email
+            msg.attach(MIMEText(text_body, "plain", "utf-8"))
+            msg.attach(MIMEText(html_body, "html", "utf-8"))
+            with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=10) as server:
+                server.login(SMTP_USER, SMTP_PASS)
+                server.sendmail(SMTP_USER, [to_email], msg.as_string())
+            return True, None
+        except Exception as e:
+            if not RESEND_API_KEY:
+                return False, f"SMTP error: {str(e)[:160]}"
+    if RESEND_API_KEY:
+        try:
+            req = urllib.request.Request(
+                "https://api.resend.com/emails",
+                data=json.dumps({
+                    "from": "UMMAH WATCH <onboarding@resend.dev>",
+                    "to": [to_email],
+                    "subject": subject,
+                    "html": html_body,
+                    "text": text_body,
+                }).encode("utf-8"),
+                headers={"Authorization": f"Bearer {RESEND_API_KEY}", "Content-Type": "application/json", "User-Agent": "UmmahWatch/1.0"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                return resp.status in (200, 201), None
+        except urllib.error.HTTPError as e:
+            return False, f"Resend error ({e.code}): {e.read().decode('utf-8', errors='ignore')[:180]}"
+        except Exception as e:
+            return False, str(e)
+    return False, "No email provider configured (set SMTP_USER/SMTP_PASS or RESEND_API_KEY)."
+
+
+def send_news_alert_email(to_email: str, user_name: str, articles: list, is_test=False):
     top = articles[:5]
     lines = [
         f"Assalamu Alaikum {user_name or 'Reader'},",
@@ -768,25 +835,7 @@ def send_news_alert_email(to_email: str, user_name: str, articles: list, is_test
     lines.append("Open UMMAH WATCH: https://ummah-watch.vercel.app")
     subject = "UMMAH WATCH — Your Live News Alerts Are Active" if is_test else "UMMAH WATCH — Daily Muslim-World Intelligence Briefing"
     html_body = build_news_email_html(user_name, top, is_test=is_test)
-    try:
-        req = urllib.request.Request(
-            "https://api.resend.com/emails",
-            data=json.dumps({
-                "from": "UMMAH WATCH <onboarding@resend.dev>",
-                "to": [to_email],
-                "subject": subject,
-                "html": html_body,
-                "text": "\n".join(lines),
-            }).encode("utf-8"),
-            headers={"Authorization": f"Bearer {RESEND_API_KEY}", "Content-Type": "application/json", "User-Agent": "UmmahWatch/1.0"},
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=8) as resp:
-            return resp.status in (200, 201), None
-    except urllib.error.HTTPError as e:
-        return False, f"Resend error ({e.code}): {e.read().decode('utf-8', errors='ignore')[:160]}"
-    except Exception as e:
-        return False, str(e)
+    return send_email_universal(to_email, subject, html_body, "\n".join(lines))
 
 
 def send_owner_email_alert(rec: dict):
@@ -1463,6 +1512,7 @@ class handler(BaseHTTPRequestHandler):
                 "storage": "supabase" if USE_SUPABASE else "ephemeral_sqlite",
                 "supabase_configured": USE_SUPABASE,
                 "google_oauth_configured": bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET),
+                "smtp_configured": bool(SMTP_USER and SMTP_PASS),
                 "resend_configured": bool(RESEND_API_KEY and OWNER_ALERT_EMAIL),
                 "timestamp": now_iso(),
             })
