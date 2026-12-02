@@ -48,6 +48,8 @@ RESEND_API_KEY = (os.environ.get("RESEND_API_KEY") or "").strip()
 OWNER_ALERT_EMAIL = (os.environ.get("OWNER_ALERT_EMAIL") or "").strip()
 GOOGLE_CLIENT_ID = (os.environ.get("GOOGLE_CLIENT_ID") or "").strip()
 GOOGLE_CLIENT_SECRET = (os.environ.get("GOOGLE_CLIENT_SECRET") or "").strip()
+CRON_SECRET = (os.environ.get("CRON_SECRET") or "").strip()
+SESSION_MAX_AGE = 30 * 86400  # 30-day persistent sliding session
 
 USE_SUPABASE = bool(SUPABASE_URL.startswith("https://") and SUPABASE_SECRET)
 LOGIN_ATTEMPTS = {}  # key -> [timestamps]
@@ -174,7 +176,7 @@ def sign_session_token(user: dict) -> str:
         "email": user.get("email"),
         "name": user.get("name"),
         "role": user.get("role", "user"),
-        "exp": int(time.time()) + 7 * 86400,
+        "exp": int(time.time()) + SESSION_MAX_AGE,
     }
     raw = base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode("utf-8")).decode("ascii").rstrip("=")
     sig = hmac.new(SESSION_SECRET.encode("utf-8"), raw.encode("ascii"), hashlib.sha256).hexdigest()
@@ -189,29 +191,40 @@ def verify_session_token(token: str):
             return None
         pad = "=" * (-len(raw) % 4)
         payload = json.loads(base64.urlsafe_b64decode(raw + pad).decode("utf-8"))
-        if int(payload.get("exp", 0)) < int(time.time()):
+        exp = int(payload.get("exp", 0))
+        if exp < int(time.time()):
             return None
         return {
             "id": payload.get("id"),
             "email": payload.get("email"),
             "name": payload.get("name"),
             "role": payload.get("role", "user"),
+            "exp": exp,
         }
     except Exception:
         return None
 
 
-def get_user_from_cookie(cookie_header: str):
+def parse_cookie_value(cookie_header: str, name: str):
+    """Resilient cookie extractor immune to malformed unrelated cookies in browser headers."""
     if not cookie_header:
         return None
-    c = SimpleCookie()
-    try:
-        c.load(cookie_header)
-        if "uw_session" not in c:
-            return None
-        return verify_session_token(c["uw_session"].value)
-    except Exception:
+    target = name + "="
+    for part in cookie_header.split(";"):
+        item = part.strip()
+        if item.startswith(target):
+            val = item[len(target):].strip()
+            if len(val) >= 2 and val[0] == '"' and val[-1] == '"':
+                val = val[1:-1]
+            return val
+    return None
+
+
+def get_user_from_cookie(cookie_header: str):
+    tok = parse_cookie_value(cookie_header, "uw_session")
+    if not tok:
         return None
+    return verify_session_token(tok)
 
 
 # ================= SUPABASE REST ADAPTER + SAFE SQLITE FALLBACK =================
@@ -506,13 +519,13 @@ def db_set_country_condition(iso3: str, condition: str, reason: str = "", source
 def db_list_users():
     if USE_SUPABASE:
         try:
-            return sb_request("GET", "uw_users?select=id,email,name,role,created_at&order=created_at.desc&limit=50")
+            return sb_request("GET", "uw_users?select=*&order=created_at.desc&limit=50")
         except Exception:
             pass
     init_tmp_db()
     conn = sqlite3.connect(TMP_DB_PATH)
     conn.row_factory = sqlite3.Row
-    rows = [dict(r) for r in conn.execute("SELECT id, email, name, role, created_at FROM uw_users ORDER BY created_at DESC LIMIT 50").fetchall()]
+    rows = [dict(r) for r in conn.execute("SELECT id, email, name, role, alert_pref, email_alerts_enabled, created_at FROM uw_users ORDER BY created_at DESC LIMIT 50").fetchall()]
     conn.close()
     return rows
 
@@ -1233,13 +1246,17 @@ def run_unified_sync(trigger_type="cron", send_emails=True) -> dict:
         ]
         st = sync_engine.upsert_domain_records("news", recs, False, USE_SUPABASE, sb_request, TMP_DB_PATH)
         emails_sent = 0
-        if send_emails and RESEND_API_KEY and st["inserted"] > 0:
-            notify_articles = st["new_items"][:5] or arts[:5]
+        # Scheduled daily morning Cron ALWAYS sends the morning briefing if articles exist;
+        # manual/ad-hoc syncs send emails when genuinely new articles arrived (or force_email).
+        should_send = bool(send_emails and RESEND_API_KEY and arts and (trigger_type == "cron" or st["inserted"] > 0))
+        if should_send:
+            notify_articles = (st["new_items"][:5] if st["new_items"] else arts[:5])
             notified_emails = set()
             for u in db_list_users():
                 em = (u.get("email") or "").strip().lower()
                 pref = (u.get("alert_pref") or "all").lower()
-                if em and em not in notified_emails and u.get("email_alerts_enabled") and pref != "off":
+                email_en = u.get("email_alerts_enabled", True)
+                if em and em not in notified_emails and email_en and pref != "off":
                     matched = [a for a in notify_articles if pref == "all" or a.get("impact_type") == pref]
                     if matched:
                         ok, _ = send_news_alert_email(em, u.get("name", ""), matched, is_test=False)
@@ -1334,7 +1351,9 @@ class handler(BaseHTTPRequestHandler):
         raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", "private, no-store, no-cache, must-revalidate")
+        self.send_header("Pragma", "no-cache")
+        self.send_header("Vary", "Cookie")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         if extra_headers:
@@ -1367,8 +1386,10 @@ class handler(BaseHTTPRequestHandler):
         except Exception:
             return None
 
-    def make_cookie(self, token: str, max_age=604800):
-        return f"uw_session={token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age={max_age}"
+    def make_cookie(self, token: str, max_age=SESSION_MAX_AGE):
+        exp_dt = datetime.now(timezone.utc) + timedelta(seconds=max_age)
+        exp_str = email.utils.format_datetime(exp_dt, usegmt=True)
+        return f"uw_session={token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age={max_age}; Expires={exp_str}"
 
     def send_redirect(self, location: str, extra_headers=None):
         self.send_response(302)
@@ -1433,12 +1454,7 @@ class handler(BaseHTTPRequestHandler):
             if not code or not state_param or not (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET):
                 self.send_redirect("/?auth_error=google_cancelled", [("Set-Cookie", clear_state)])
                 return
-            c = SimpleCookie()
-            try:
-                c.load(self.headers.get("Cookie", ""))
-                state_cookie = c["uw_oauth_state"].value if "uw_oauth_state" in c else ""
-            except Exception:
-                state_cookie = ""
+            state_cookie = parse_cookie_value(self.headers.get("Cookie", ""), "uw_oauth_state") or ""
             if not state_cookie or not hmac.compare_digest(state_param, state_cookie):
                 self.send_redirect("/?auth_error=invalid_oauth_state", [("Set-Cookie", clear_state)])
                 return
@@ -1487,11 +1503,16 @@ class handler(BaseHTTPRequestHandler):
 
         if p == "/api/auth/me":
             u = self.current_user()
+            extra = []
             if u:
+                exp_ts = u.pop("exp", 0)
                 row = db_get_user_by_email(u["email"])
                 u["alert_pref"] = (row or {}).get("alert_pref", "all")
                 u["email_alerts_enabled"] = bool((row or {}).get("email_alerts_enabled", True))
-            self.send_json({"status": "ok", "authenticated": bool(u), "user": u})
+                # Sliding session refresh: reissue fresh 30-day cookie whenever < 25 days remain
+                if exp_ts and (exp_ts - int(time.time())) < (25 * 86400):
+                    extra.append(("Set-Cookie", self.make_cookie(sign_session_token(u))))
+            self.send_json({"status": "ok", "authenticated": bool(u), "user": u}, 200, extra)
             return
 
         if p == "/api/alerts/preferences":
@@ -1580,10 +1601,13 @@ class handler(BaseHTTPRequestHandler):
             return
 
         if p == "/api/sync/run":
-            is_cron = bool(self.headers.get("x-vercel-cron"))
+            auth_hdr = (self.headers.get("Authorization") or "").strip()
+            bearer_ok = bool(CRON_SECRET and auth_hdr.startswith("Bearer ") and hmac.compare_digest(auth_hdr[7:].strip(), CRON_SECRET))
+            ua_cron = (self.headers.get("User-Agent") or "").lower().startswith("vercel-cron/")
+            is_cron = bearer_ok or bool(self.headers.get("x-vercel-cron")) or (ua_cron and not CRON_SECRET)
             u = self.current_user()
             if not is_cron and not (u and u.get("role") == "admin"):
-                self.send_json({"status": "error", "error": "Authorized Vercel Cron or Admin session required."}, 401)
+                self.send_json({"status": "error", "error": "Authorized Vercel Cron (Bearer CRON_SECRET) or Admin session required."}, 401)
                 return
             res = run_unified_sync("cron" if is_cron else "admin", send_emails=True)
             self.send_json({"status": "ok", "sync": res})

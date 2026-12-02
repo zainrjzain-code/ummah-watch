@@ -4773,15 +4773,17 @@
 
     async function loadCurrentUser() {
       try {
-        const res = await fetch('/api/auth/me', { credentials: 'same-origin' });
-        const data = await res.json();
-        currentUser = data.authenticated ? data.user : null;
-        if (currentUser?.alert_pref) {
-          notifPref = currentUser.alert_pref;
-          _ls.set('uw_notif_pref', notifPref);
+        const res = await fetch('/api/auth/me', { credentials: 'same-origin', cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          currentUser = data.authenticated ? data.user : null;
+          if (currentUser?.alert_pref) {
+            notifPref = currentUser.alert_pref;
+            _ls.set('uw_notif_pref', notifPref);
+          }
         }
       } catch {
-        currentUser = null;
+        // Keep existing session state on transient network hiccup; do NOT force logout
       }
       renderTopbarAuth();
       renderNotificationBell();
