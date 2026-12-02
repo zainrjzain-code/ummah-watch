@@ -401,11 +401,29 @@ def db_create_user(name: str, email: str, password: str):
 def db_update_user_alerts(email_addr: str, alert_pref: str, email_enabled: bool):
     if USE_SUPABASE:
         try:
-            sb_request(
-                "PATCH",
-                f"uw_users?email=eq.{urllib.parse.quote(email_addr)}",
-                {"alert_pref": alert_pref, "email_alerts_enabled": bool(email_enabled)},
-            )
+            existing = sb_request("GET", f"uw_users?email=eq.{urllib.parse.quote(email_addr)}&limit=1")
+            if existing:
+                sb_request(
+                    "PATCH",
+                    f"uw_users?email=eq.{urllib.parse.quote(email_addr)}",
+                    {"alert_pref": alert_pref, "email_alerts_enabled": bool(email_enabled)},
+                )
+            else:
+                role = "admin" if hmac.compare_digest(email_addr, ADMIN_EMAIL) else "user"
+                sb_request(
+                    "POST",
+                    "uw_users",
+                    {
+                        "email": email_addr,
+                        "name": "Platform Admin" if role == "admin" else email_addr.split("@")[0],
+                        "role": role,
+                        "password_hash": hash_password(secrets.token_urlsafe(24)),
+                        "auth_provider": "email",
+                        "alert_pref": alert_pref,
+                        "email_alerts_enabled": bool(email_enabled),
+                        "created_at": now_iso(),
+                    },
+                )
             return True
         except Exception:
             pass
@@ -418,6 +436,41 @@ def db_update_user_alerts(email_addr: str, alert_pref: str, email_enabled: bool)
     conn.commit()
     conn.close()
     return True
+
+
+def minutes_since_last_news_email() -> float:
+    logs = sync_engine.get_recent_sync_logs(15, USE_SUPABASE, sb_request, TMP_DB_PATH)
+    for row in logs:
+        if row.get("source_id") == "news_wire" and int(row.get("emails_sent") or 0) > 0:
+            try:
+                dt = datetime.fromisoformat(str(row["finished_at"]).replace("Z", "+00:00"))
+                return (datetime.now(timezone.utc) - dt).total_seconds() / 60.0
+            except Exception:
+                return 999.0
+    return 999.0
+
+
+def dispatch_news_emails_for_articles(notify_articles: list, is_test=False) -> int:
+    if not (RESEND_API_KEY and notify_articles):
+        return 0
+    emails_sent = 0
+    notified = set()
+    for u in db_list_users():
+        em = (u.get("email") or "").strip().lower()
+        pref = (u.get("alert_pref") or "all").lower()
+        email_en = u.get("email_alerts_enabled", True)
+        if em and em not in notified and email_en and pref != "off":
+            matched = [a for a in notify_articles if pref == "all" or a.get("impact_type") == pref]
+            if matched:
+                ok, _ = send_news_alert_email(em, u.get("name", ""), matched, is_test=is_test)
+                if ok:
+                    emails_sent += 1
+                    notified.add(em)
+    if OWNER_ALERT_EMAIL and OWNER_ALERT_EMAIL.lower() not in notified:
+        ok, _ = send_news_alert_email(OWNER_ALERT_EMAIL, "Platform Admin", notify_articles, is_test=is_test)
+        if ok:
+            emails_sent += 1
+    return emails_sent
 
 
 def db_upsert_oauth_user(email_addr: str, name: str):
@@ -1566,16 +1619,27 @@ class handler(BaseHTTPRequestHandler):
                 qs.get("q", [""])[0],
             )
             emails_sent = 0
-            # When triggered by Vercel Cron (?refresh=1) and Resend is configured, email subscribed users
-            if qs.get("refresh", ["0"])[0] == "1" and RESEND_API_KEY and articles:
-                for u in db_list_users():
-                    pref = (u.get("alert_pref") or "all").lower()
-                    if u.get("email_alerts_enabled") and pref != "off" and u.get("email"):
-                        matching = [a for a in articles if pref == "all" or a.get("impact_type") == pref]
-                        if matching:
-                            ok, _ = send_news_alert_email(u["email"], u.get("name", ""), matching, is_test=False)
-                            if ok:
-                                emails_sent += 1
+            # Real-time new-article detection & automatic email alert (30-min anti-spam cooldown)
+            if articles and RESEND_API_KEY and not qs.get("q", [""])[0]:
+                try:
+                    t0 = now_iso()
+                    recs = [
+                        {
+                            "source_id": a["source_id"],
+                            "stable_id": a["dedupe_hash"],
+                            "source_name": a["publisher"],
+                            "source_url": a["url"],
+                            "publication_date": a["published_at"],
+                            "payload": a,
+                        }
+                        for a in articles
+                    ]
+                    st = sync_engine.upsert_domain_records("news", recs, False, USE_SUPABASE, sb_request, TMP_DB_PATH)
+                    if st["inserted"] > 0 and (qs.get("refresh", ["0"])[0] == "1" or minutes_since_last_news_email() >= 30.0):
+                        emails_sent = dispatch_news_emails_for_articles(st["new_items"][:5], is_test=False)
+                        sync_engine.record_sync_audit("news_wire", "live_auto", "ok", st, "", t0, emails_sent, USE_SUPABASE, sb_request, TMP_DB_PATH)
+                except Exception:
+                    pass
             self.send_json({"status": "ok", "meta": meta, "new_items": [], "count": len(articles), "articles": articles, "emails_dispatched": emails_sent})
             return
 
@@ -1799,6 +1863,50 @@ class handler(BaseHTTPRequestHandler):
             body = self.read_json_body(16384) or {}
             res = run_unified_sync("admin", send_emails=bool(body.get("notify", True)))
             self.send_json({"status": "ok", "sync": res})
+            return
+
+        if p == "/api/admin/test-breaking-news":
+            if not self.require_admin():
+                return
+            t0 = now_iso()
+            fake_id = f"sim-{secrets.token_hex(6)}"
+            sim_article = {
+                "dedupe_hash": fake_id,
+                "source_id": "simulation",
+                "publisher": "UMMAH WATCH Pipeline Test",
+                "headline": "[TEST VERIFICATION] Simulated Breaking News Alert — Real-Time Email Pipeline Active",
+                "summary": "This is a controlled end-to-end verification test proving that when a genuinely new verified story arrives, UMMAH WATCH detects it, logs it, and dispatches an immediate branded HTML email alert.",
+                "impact_type": "direct",
+                "impact_explanation": "Simulated pipeline verification item (automatically deleted from database immediately after email dispatch).",
+                "primary_country": "Global Observatory",
+                "url": "https://ummah-watch.vercel.app/",
+                "published_at": t0,
+            }
+            st = sync_engine.upsert_domain_records(
+                "news",
+                [{
+                    "source_id": "simulation",
+                    "stable_id": fake_id,
+                    "source_name": sim_article["publisher"],
+                    "source_url": sim_article["url"],
+                    "publication_date": t0,
+                    "payload": sim_article,
+                }],
+                False,
+                USE_SUPABASE,
+                sb_request,
+                TMP_DB_PATH,
+            )
+            emails_sent = dispatch_news_emails_for_articles(st["new_items"], is_test=True) if st["inserted"] > 0 else 0
+            # Clean up simulated record immediately so zero fake news ever remains in DB!
+            rkey = f"simulation:{fake_id}"
+            if USE_SUPABASE:
+                try:
+                    sb_request("DELETE", f"data_records?record_key=eq.{urllib.parse.quote(rkey)}")
+                except Exception:
+                    pass
+            sync_engine.record_sync_audit("news_wire", "sim_test", "ok", st, "Simulated breaking news test (cleaned)", t0, emails_sent, USE_SUPABASE, sb_request, TMP_DB_PATH)
+            self.send_json({"status": "ok", "inserted": st["inserted"], "emails_sent": emails_sent, "cleaned": True})
             return
 
         if p == "/api/admin/country/condition":
