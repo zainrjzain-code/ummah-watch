@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /api/admin/
+Disallow: /api/auth/
+
+Sitemap: https://ummah-watch.vercel.app/sitemap.xml

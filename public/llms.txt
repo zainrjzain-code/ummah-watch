@@ -1,0 +1,18 @@
+# UMMAH WATCH — Global Muslim World Intelligence & Constructive Action Observatory
+
+> Official Web Application: https://ummah-watch.vercel.app
+> Privacy Policy: https://ummah-watch.vercel.app/privacy
+> Terms of Use: https://ummah-watch.vercel.app/terms
+
+## Overview
+UMMAH WATCH is an independent, multilingual (English, Roman Urdu, Urdu RTL, Arabic RTL) open-data observatory tracking all 57 Muslim-majority nations and 13 major Muslim minority communities worldwide.
+
+## Core Modules
+- **3D Global Observatory:** Interactive 3D orthographic globe with condition filters (Critical, Severe, Elevated, Stable, Muslim Minority), country inspector, and watchlist.
+- **Crises of the Muslim World:** Structured By Issue (8) and By Country (14) humanitarian tracker with direct UN OCHA, UNHCR, IPC, and FTS verification links.
+- **Global News & Live Wire:** Real-time RSS intelligence from BBC World, BBC Middle East, BBC Asia, BBC Africa, The Guardian, and France 24 with Direct vs. Indirect impact analysis.
+- **Global Data & Ummah Needs:** 70-country matrix powered by live World Bank WDI API (GDP, Population) alongside curated literacy, jobs, food, and aid indicators.
+- **Country Profiles & Ummah Synergy Matcher:** Dual-plate country dossiers and a 6-domain Need <-> Capacity matcher (Food, Capital, Tech/Jobs, Literacy, Water/Solar, Defense & Peacekeeping).
+- **Solutions & Prophetic Action:** Grounded action playbooks combining Quranic principles, Sahih Hadith, and verified modern relief pathways.
+- **Support & Contribute:** Non-custodial KYB verification and relief matching exchange.
+- **Contributions Today:** Live OpenAlex peer-reviewed scholarly output across 16 leading Muslim-majority nations, modern science/tech/Nobel milestones, and curated books.

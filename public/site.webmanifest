@@ -1,0 +1,21 @@
+{
+  "name": "UMMAH WATCH — Global Muslim World Observatory",
+  "short_name": "UMMAH WATCH",
+  "description": "Multilingual global intelligence, humanitarian crises, live news, World Bank & OpenAlex research observatory for all 57 Muslim-majority nations and global Muslim communities.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#08090B",
+  "theme_color": "#08090B",
+  "icons": [
+    {
+      "src": "/assets/email-logo.png",
+      "sizes": "128x128",
+      "type": "image/png"
+    },
+    {
+      "src": "/assets/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
