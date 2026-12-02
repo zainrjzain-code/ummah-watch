@@ -403,7 +403,10 @@ def db_create_user(name: str, email: str, password: str):
             rows = sb_insert_user_safe(rec)
             if rows:
                 u = rows[0]
-                return {"id": u.get("id"), "email": u["email"], "name": u.get("name") or u.get("full_name") or name, "role": u.get("role", "user")}, None
+                out = {"id": u.get("id"), "email": u["email"], "name": u.get("name") or u.get("full_name") or name, "role": u.get("role", "user"), "auth_provider": "email"}
+                if not hmac.compare_digest(email, ADMIN_EMAIL):
+                    send_new_user_owner_alert(out)
+                return out, None
         except urllib.error.HTTPError as e:
             if e.code == 409:
                 return None, "An account with this email already exists."
@@ -419,7 +422,10 @@ def db_create_user(name: str, email: str, password: str):
         uid = cur.lastrowid
         conn.commit()
         conn.close()
-        return {"id": uid, "email": rec["email"], "name": rec["name"], "role": "user"}, None
+        out = {"id": uid, "email": rec["email"], "name": rec["name"], "role": "user", "auth_provider": "email"}
+        if not hmac.compare_digest(email, ADMIN_EMAIL):
+            send_new_user_owner_alert(out)
+        return out, None
     except sqlite3.IntegrityError:
         conn.close()
         return None, "An account with this email already exists."
@@ -475,8 +481,12 @@ def minutes_since_last_news_email() -> float:
     return 999.0
 
 
+def has_email_provider() -> bool:
+    return bool((SMTP_USER and SMTP_PASS) or RESEND_API_KEY)
+
+
 def dispatch_news_emails_for_articles(notify_articles: list, is_test=False) -> int:
-    if not ((SMTP_USER and SMTP_PASS) or RESEND_API_KEY) or not notify_articles:
+    if not has_email_provider() or not notify_articles:
         return 0
     emails_sent = 0
     notified = set()
@@ -525,7 +535,10 @@ def db_upsert_oauth_user(email_addr: str, name: str):
             rows = sb_insert_user_safe(rec)
             if rows:
                 u = rows[0]
-                return {"id": u.get("id"), "email": u["email"], "name": u.get("name") or u.get("full_name") or rec["name"], "role": u.get("role", role), "alert_pref": "all", "email_alerts_enabled": True}
+                out = {"id": u.get("id"), "email": u["email"], "name": u.get("name") or u.get("full_name") or rec["name"], "role": u.get("role", role), "auth_provider": "google", "alert_pref": "all", "email_alerts_enabled": True}
+                if not hmac.compare_digest(email_addr, ADMIN_EMAIL):
+                    send_new_user_owner_alert(out)
+                return out
         except Exception:
             pass
     init_tmp_db()
@@ -537,7 +550,10 @@ def db_upsert_oauth_user(email_addr: str, name: str):
     conn.commit()
     uid = cur.lastrowid or 1
     conn.close()
-    return {"id": uid, "email": rec["email"], "name": rec["name"], "role": rec["role"], "alert_pref": "all", "email_alerts_enabled": True}
+    out = {"id": uid, "email": rec["email"], "name": rec["name"], "role": rec["role"], "auth_provider": "google", "alert_pref": "all", "email_alerts_enabled": True}
+    if not hmac.compare_digest(email_addr, ADMIN_EMAIL):
+        send_new_user_owner_alert(out)
+    return out
 
 
 def db_list_country_conditions():
@@ -594,16 +610,35 @@ def db_set_country_condition(iso3: str, condition: str, reason: str = "", source
     return True
 
 
+def sanitize_user_row(r: dict) -> dict:
+    em = (r.get("email") or "").strip().lower()
+    return {
+        "id": r.get("id"),
+        "email": em,
+        "name": (r.get("name") or r.get("full_name") or (em.split("@")[0] if em else "Member")),
+        "role": r.get("role") or ("admin" if hmac.compare_digest(em, ADMIN_EMAIL) else "user"),
+        "auth_provider": r.get("auth_provider") or "email",
+        "alert_pref": (r.get("alert_pref") or "all").lower(),
+        "email_alerts_enabled": bool(r.get("email_alerts_enabled", True)),
+        "created_at": r.get("created_at") or now_iso(),
+    }
+
+
 def db_list_users():
     if USE_SUPABASE:
         try:
-            return sb_request("GET", "uw_users?select=*&order=created_at.desc&limit=50")
+            rows = sb_request("GET", "uw_users?select=*&order=created_at.desc&limit=200")
+            return [sanitize_user_row(r) for r in rows]
         except Exception:
-            pass
+            try:
+                rows = sb_request("GET", "uw_users?select=*&limit=200")
+                return [sanitize_user_row(r) for r in rows]
+            except Exception:
+                pass
     init_tmp_db()
     conn = sqlite3.connect(TMP_DB_PATH)
     conn.row_factory = sqlite3.Row
-    rows = [dict(r) for r in conn.execute("SELECT id, email, name, role, alert_pref, email_alerts_enabled, created_at FROM uw_users ORDER BY created_at DESC LIMIT 50").fetchall()]
+    rows = [sanitize_user_row(dict(r)) for r in conn.execute("SELECT id, email, name, role, auth_provider, alert_pref, email_alerts_enabled, created_at FROM uw_users ORDER BY created_at DESC LIMIT 200").fetchall()]
     conn.close()
     return rows
 
@@ -828,8 +863,50 @@ def send_news_alert_email(to_email: str, user_name: str, articles: list, is_test
     return send_email_universal(to_email, subject, html_body, "\n".join(lines))
 
 
+def send_new_user_owner_alert(user_rec: dict):
+    if not (has_email_provider() and OWNER_ALERT_EMAIL):
+        return
+    try:
+        em = esc_html(user_rec.get("email", ""))
+        nm = esc_html(user_rec.get("name", "Member"))
+        prov = esc_html((user_rec.get("auth_provider") or "email").upper())
+        joined = datetime.now(timezone.utc).strftime("%B %d, %Y %H:%M UTC")
+        subject = f"UMMAH WATCH — New Member Joined: {user_rec.get('email', '')}"
+        text_body = (
+            f"Assalamu Alaikum Admin,\n\n"
+            f"A new member just signed up on UMMAH WATCH:\n"
+            f"Name: {user_rec.get('name', 'Member')}\n"
+            f"Email: {user_rec.get('email', '')}\n"
+            f"Sign-In Method: {(user_rec.get('auth_provider') or 'email').upper()}\n"
+            f"Time: {joined}\n\n"
+            f"Open Admin Console: https://ummah-watch.vercel.app/#admin\n"
+        )
+        html_body = f"""<!DOCTYPE html>
+<html lang="en"><body style="margin:0;padding:24px 12px;background:#08090B;color:#D8DAE0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;margin:0 auto;background:#0D0F14;border:1px solid #20242E;border-radius:4px;overflow:hidden;">
+    <tr><td style="padding:18px 24px;background:#08090B;border-bottom:1px solid #20242E;font-family:Georgia,serif;font-size:16px;font-weight:700;letter-spacing:0.12em;color:#F5F4F0;">&#10022; UMMAH WATCH <span style="font-family:'Courier New',monospace;font-size:10px;color:#C2A46B;letter-spacing:0.08em;float:right;">NEW MEMBER</span></td></tr>
+    <tr><td style="padding:22px 24px;">
+      <h2 style="margin:0 0 10px;font-family:Georgia,serif;font-size:22px;color:#F5F4F0;">New Account Registered</h2>
+      <p style="margin:0 0 14px;font-size:13.5px;color:#B9BDC7;line-height:1.6;">A new user has signed in and been added to your UMMAH WATCH directory:</p>
+      <div style="padding:14px 16px;background:#111318;border:1px solid #222630;border-radius:4px;font-size:13px;line-height:1.7;">
+        <div><strong style="color:#F5F4F0;">Name:</strong> {nm}</div>
+        <div><strong style="color:#F5F4F0;">Email:</strong> <span style="color:#C2A46B;">{em}</span></div>
+        <div><strong style="color:#F5F4F0;">Provider:</strong> {prov}</div>
+        <div><strong style="color:#F5F4F0;">Joined:</strong> {joined}</div>
+      </div>
+      <div style="margin-top:18px;text-align:center;">
+        <a href="https://ummah-watch.vercel.app/#admin" style="display:inline-block;padding:10px 22px;background:#C2A46B;color:#08090B;font-size:12.5px;font-weight:700;text-decoration:none;border-radius:3px;">View in Admin Console &rarr;</a>
+      </div>
+    </td></tr>
+  </table>
+</body></html>"""
+        send_email_universal(OWNER_ALERT_EMAIL, subject, html_body, text_body)
+    except Exception:
+        pass
+
+
 def send_owner_email_alert(rec: dict):
-    if not (RESEND_API_KEY and OWNER_ALERT_EMAIL):
+    if not (has_email_provider() and OWNER_ALERT_EMAIL):
         return
     try:
         subject = f"[UMMAH WATCH] New {rec['mode'].upper()} Submission: {rec['ref_id']}"
@@ -843,18 +920,8 @@ def send_owner_email_alert(rec: dict):
             f"Documents attached: {len(rec.get('documents', []))}\n\n"
             f"Summary:\n{rec['description']}\n"
         )
-        req = urllib.request.Request(
-            "https://api.resend.com/emails",
-            data=json.dumps({
-                "from": "UMMAH WATCH <onboarding@resend.dev>",
-                "to": [OWNER_ALERT_EMAIL],
-                "subject": subject,
-                "text": body_text,
-            }).encode("utf-8"),
-            headers={"Authorization": f"Bearer {RESEND_API_KEY}", "Content-Type": "application/json", "User-Agent": "UmmahWatch/1.0"},
-            method="POST",
-        )
-        urllib.request.urlopen(req, timeout=5)
+        html_body = f"<pre style='font-family:monospace;background:#0D0F14;color:#F5F4F0;padding:18px;border-radius:4px;'>{esc_html(body_text)}</pre>"
+        send_email_universal(OWNER_ALERT_EMAIL, subject, html_body, body_text)
     except Exception:
         pass
 
@@ -1340,25 +1407,10 @@ def run_unified_sync(trigger_type="cron", send_emails=True) -> dict:
         emails_sent = 0
         # Scheduled daily morning Cron ALWAYS sends the morning briefing if articles exist;
         # manual/ad-hoc syncs send emails when genuinely new articles arrived (or force_email).
-        should_send = bool(send_emails and RESEND_API_KEY and arts and (trigger_type == "cron" or st["inserted"] > 0))
+        should_send = bool(send_emails and has_email_provider() and arts and (trigger_type == "cron" or st["inserted"] > 0))
         if should_send:
             notify_articles = (st["new_items"][:5] if st["new_items"] else arts[:5])
-            notified_emails = set()
-            for u in db_list_users():
-                em = (u.get("email") or "").strip().lower()
-                pref = (u.get("alert_pref") or "all").lower()
-                email_en = u.get("email_alerts_enabled", True)
-                if em and em not in notified_emails and email_en and pref != "off":
-                    matched = [a for a in notify_articles if pref == "all" or a.get("impact_type") == pref]
-                    if matched:
-                        ok, _ = send_news_alert_email(em, u.get("name", ""), matched, is_test=False)
-                        if ok:
-                            emails_sent += 1
-                            notified_emails.add(em)
-            if OWNER_ALERT_EMAIL and OWNER_ALERT_EMAIL.lower() not in notified_emails:
-                ok, _ = send_news_alert_email(OWNER_ALERT_EMAIL, "Platform Admin", notify_articles, is_test=False)
-                if ok:
-                    emails_sent += 1
+            emails_sent = dispatch_news_emails_for_articles(notify_articles, is_test=False)
         summary["emails_dispatched"] = emails_sent
         all_ok = all(v.get("ok") for v in (meta.get("sources") or {}).values())
         status = "ok" if all_ok else ("partial" if st["fetched"] > 0 else "failed")
@@ -1600,6 +1652,9 @@ class handler(BaseHTTPRequestHandler):
             if u:
                 exp_ts = u.pop("exp", 0)
                 row = db_get_user_by_email(u["email"])
+                if not row:
+                    # Auto-backfill authenticated users into Supabase uw_users if missing
+                    row = db_upsert_oauth_user(u["email"], u.get("name", ""))
                 u["alert_pref"] = (row or {}).get("alert_pref", "all")
                 u["email_alerts_enabled"] = bool((row or {}).get("email_alerts_enabled", True))
                 # Sliding session refresh: reissue fresh 30-day cookie whenever < 25 days remain
@@ -1659,8 +1714,9 @@ class handler(BaseHTTPRequestHandler):
                 qs.get("q", [""])[0],
             )
             emails_sent = 0
+            new_items = []
             # Real-time new-article detection & automatic email alert (30-min anti-spam cooldown)
-            if articles and RESEND_API_KEY and not qs.get("q", [""])[0]:
+            if articles and not qs.get("q", [""])[0]:
                 try:
                     t0 = now_iso()
                     recs = [
@@ -1675,12 +1731,13 @@ class handler(BaseHTTPRequestHandler):
                         for a in articles
                     ]
                     st = sync_engine.upsert_domain_records("news", recs, False, USE_SUPABASE, sb_request, TMP_DB_PATH)
-                    if st["inserted"] > 0 and (qs.get("refresh", ["0"])[0] == "1" or minutes_since_last_news_email() >= 30.0):
+                    new_items = st.get("new_items", [])[:10]
+                    if has_email_provider() and st["inserted"] > 0 and (qs.get("refresh", ["0"])[0] == "1" or minutes_since_last_news_email() >= 30.0):
                         emails_sent = dispatch_news_emails_for_articles(st["new_items"][:5], is_test=False)
                         sync_engine.record_sync_audit("news_wire", "live_auto", "ok", st, "", t0, emails_sent, USE_SUPABASE, sb_request, TMP_DB_PATH)
                 except Exception:
                     pass
-            self.send_json({"status": "ok", "meta": meta, "new_items": [], "count": len(articles), "articles": articles, "emails_dispatched": emails_sent})
+            self.send_json({"status": "ok", "meta": meta, "new_items": new_items, "count": len(articles), "articles": articles, "emails_dispatched": emails_sent})
             return
 
         if p == "/api/live/unhcr":
