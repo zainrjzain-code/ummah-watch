@@ -3095,13 +3095,24 @@
       if (btn && !silentBg) btn.textContent = t.btnSyncing;
       try {
         const url = `/api/live/news?range=all${forceRefresh ? '&refresh=1' : ''}`;
-        const res = await fetch(url);
+        const res = await fetch(url, { cache: 'no-store' });
         const data = await res.json();
         const articles = data.articles || [];
 
         const newlyFound = [];
+        const serverNew = data.new_items || [];
+        if (serverNew.length > 0) {
+          for (const a of serverNew) {
+            const aid = a.id || a.dedupe_hash;
+            if (aid && !seenNewsIds.has(aid)) newlyFound.push(a);
+          }
+        }
         if (!FIRST_VISIT_NEWS || seenNewsIds.size > 0) {
-          for (const a of articles) if (!seenNewsIds.has(a.id)) newlyFound.push(a);
+          for (const a of articles) {
+            if (!seenNewsIds.has(a.id) && !newlyFound.some(x => (x.id || x.dedupe_hash) === a.id)) {
+              newlyFound.push(a);
+            }
+          }
         }
         for (const a of articles) seenNewsIds.add(a.id);
         liveNewsArticles = articles;
@@ -4975,7 +4986,7 @@
       const t = T();
       stage.innerHTML = `<div class="cp-card" style="text-align:center;color:var(--silver);font-size:13px;">Checking authorization...</div>`;
       try {
-        const res = await fetch('/api/admin/overview', { credentials: 'same-origin' });
+        const res = await fetch('/api/admin/overview', { credentials: 'same-origin', cache: 'no-store' });
         if (res.status === 401 || res.status === 403) {
           const isMember = res.status === 403;
           stage.innerHTML = `
@@ -5094,22 +5105,33 @@
 
           <!-- Registered Users Directory -->
           <div class="cp-card" style="display:grid;gap:10px;">
-            <h2 class="display" style="margin:0;font-size:20px;color:var(--white);">Registered Accounts (${users.length})</h2>
+            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+              <div>
+                <h2 class="display" style="margin:0;font-size:20px;color:var(--white);">Registered Accounts (${users.length})</h2>
+                <span class="mono" style="font-size:9.5px;color:var(--silver);">Storage: ${escHtml(data.storage || 'supabase').toUpperCase()} &middot; Auto-refreshes every 90s</span>
+              </div>
+              <button class="btn btn-sm btn-outline" onclick="renderAdminPanel()">Refresh Directory</button>
+            </div>
             <div class="table-scroll-wrap" style="margin-top:0;">
-              <table class="data-matrix" style="min-width:520px;">
-                <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Joined</th></tr></thead>
+              <table class="data-matrix" style="min-width:660px;">
+                <thead><tr><th>Name</th><th>Email</th><th>Method</th><th>Alerts</th><th>Role</th><th>Joined</th></tr></thead>
                 <tbody>
                   ${users.map(u => `
                     <tr>
                       <td style="color:var(--white);font-weight:500;">${escHtml(u.name || u.full_name || '-')}</td>
                       <td class="mono ltr" style="color:var(--alabaster);">${escHtml(u.email)}</td>
+                      <td class="mono ltr" style="font-size:10px;color:var(--gold-bright);">${escHtml((u.auth_provider || 'email').toUpperCase())}</td>
+                      <td class="mono ltr" style="font-size:10px;color:${u.email_alerts_enabled !== false && (u.alert_pref || 'all') !== 'off' ? 'var(--live-green)' : 'var(--silver)'};">${u.email_alerts_enabled !== false && (u.alert_pref || 'all') !== 'off' ? `ON (${escHtml((u.alert_pref || 'all').toUpperCase())})` : 'OFF'}</td>
                       <td><span class="auth-role-badge ${u.role === 'admin' ? 'auth-role-admin' : 'auth-role-member'}">${escHtml(u.role)}</span></td>
-                      <td class="mono ltr" style="color:var(--silver);">${new Date(u.created_at).toLocaleDateString()}</td>
+                      <td class="mono ltr" style="color:var(--silver);">${u.created_at ? new Date(u.created_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '-'}</td>
                     </tr>`).join('')}
                 </tbody>
               </table>
             </div>
           </div>`;
+        users.forEach(u => { if (u.email) knownAdminUserEmails.add(String(u.email).toLowerCase()); });
+        subs.forEach(s => { if (s.ref_id) knownAdminSubIds.add(String(s.ref_id)); });
+        adminMonitorBooted = true;
         loadAdminSyncLog();
       } catch {
         stage.innerHTML = `<div class="cp-card" style="color:var(--crimson-bright);font-size:13px;">Could not load Admin Panel. Ensure server is running.</div>`;
@@ -5302,6 +5324,25 @@
             </div>`;
         }
       }
+      const desktopBtn = document.getElementById('btn-enable-desktop-notif');
+      if (desktopBtn) {
+        if (!('Notification' in window)) {
+          desktopBtn.textContent = 'In-App Alerts Active';
+        } else if (Notification.permission === 'granted') {
+          desktopBtn.textContent = 'Desktop Alerts: ON ✓';
+          desktopBtn.className = 'btn btn-sm btn-outline';
+          desktopBtn.style.borderColor = 'rgba(74,222,128,0.45)';
+          desktopBtn.style.color = '#86EFAC';
+        } else if (Notification.permission === 'denied') {
+          desktopBtn.textContent = 'Desktop Alerts: Blocked';
+          desktopBtn.className = 'btn btn-sm btn-outline';
+        } else {
+          desktopBtn.textContent = t.notifEnable || 'Enable Desktop Alerts';
+          desktopBtn.className = 'btn btn-sm btn-gold';
+          desktopBtn.style.borderColor = '';
+          desktopBtn.style.color = '';
+        }
+      }
       const list = document.getElementById('notif-list');
       if (!notifications.length) {
         list.innerHTML = `<div style="padding:18px;text-align:center;font-size:12px;color:var(--silver);">${t.notifEmpty}</div>`;
@@ -5327,22 +5368,78 @@
       }
     }
 
+    async function dispatchDesktopNotification(title, body, url, tag) {
+      if (!('Notification' in window) || Notification.permission !== 'granted') return;
+      const opts = {
+        body,
+        icon: '/favicon-192x192.png',
+        badge: '/favicon-48x48.png',
+        tag: tag || String(Date.now()),
+        data: { url: url || 'https://ummah-watch.vercel.app' },
+      };
+      try {
+        if ('serviceWorker' in navigator) {
+          const reg = await navigator.serviceWorker.getRegistration();
+          if (reg && typeof reg.showNotification === 'function') {
+            await reg.showNotification(title, opts);
+            return;
+          }
+        }
+      } catch {}
+      try {
+        const n = new Notification(title, opts);
+        n.onclick = () => {
+          window.focus();
+          if (url && url !== '#') {
+            if (url.startsWith('#')) {
+              const tab = url.replace('#', '');
+              if (tab === 'admin') switchTab('admin');
+            } else {
+              window.open(url, '_blank', 'noopener');
+            }
+          }
+          n.close();
+        };
+      } catch {}
+    }
+
+    function playSoftAlertChime() {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        const ctx = new Ctx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(740, ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(988, ctx.currentTime + 0.14);
+        gain.gain.setValueAtTime(0.05, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.28);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.28);
+      } catch {}
+    }
+
     async function enableBrowserNotifications() {
-      if (!currentUser) {
-        document.getElementById('notif-dropdown')?.classList.remove('open');
-        openAuthModal('login', 'Sign in to enable personal browser & email breaking news alerts.');
-        return;
-      }
       if (!('Notification' in window)) {
-        showToast('In-App Live Alerts Active', 'Desktop notifications unsupported in this window; in-app alerts are active.');
+        showToast('In-App Live Alerts Active', 'Desktop notifications unsupported in this browser; in-app alerts are active.');
         return;
       }
-      const perm = await Notification.requestPermission();
+      if (Notification.permission === 'denied') {
+        showToast('Browser Notifications Blocked', 'Click the lock/site icon next to the URL bar and set Notifications to Allow.');
+        renderNotificationBell();
+        return;
+      }
+      const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+      renderNotificationBell();
       if (perm === 'granted') {
-        showToast('Live Breaking Alerts Enabled', `Alerts linked to ${currentUser.email}.`);
-        new Notification('UMMAH WATCH Alerts Active', { body: 'Live global & Muslim-world breaking intelligence alerts are now active.' });
+        const acct = currentUser ? `Linked to ${currentUser.email}` : 'Browser desktop alerts active';
+        showToast('Desktop & In-App Alerts Active', acct);
+        dispatchDesktopNotification('UMMAH WATCH Alerts Active', 'You will now receive instant desktop notifications for breaking news & updates.', 'https://ummah-watch.vercel.app', 'uw-alerts-enabled');
       } else {
-        showToast('In-App & Email Alerts Active', `Alerts linked to ${currentUser.email}.`);
+        showToast('In-App Alerts Active', 'You can enable desktop popups anytime from browser site settings.');
       }
     }
 
@@ -5413,6 +5510,57 @@
       else pushLiveNotification('Live Intelligence Feed Monitoring Active', 'BBC World · Middle East · Asia · Africa · Guardian', '#');
     }
 
+    const knownAdminUserEmails = new Set();
+    const knownAdminSubIds = new Set();
+    let adminMonitorBooted = false;
+
+    async function pollAdminUpdates() {
+      if (!currentUser || currentUser.role !== 'admin') return;
+      try {
+        const res = await fetch('/api/admin/overview', { credentials: 'same-origin', cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        const users = data.users || [];
+        const subs = data.submissions || [];
+        let changed = false;
+        if (!adminMonitorBooted) {
+          users.forEach(u => { if (u.email) knownAdminUserEmails.add(String(u.email).toLowerCase()); });
+          subs.forEach(s => { if (s.ref_id) knownAdminSubIds.add(String(s.ref_id)); });
+          adminMonitorBooted = true;
+          return;
+        }
+        for (const u of users) {
+          const em = String(u.email || '').toLowerCase();
+          if (em && !knownAdminUserEmails.has(em)) {
+            knownAdminUserEmails.add(em);
+            changed = true;
+            pushLiveNotification(
+              `New Member Joined: ${u.name || em}`,
+              `${em} · ${(u.auth_provider || 'email').toUpperCase()} SIGN-IN`,
+              '#admin',
+              `adm-user-${em}`
+            );
+          }
+        }
+        for (const s of subs) {
+          const rid = String(s.ref_id || '');
+          if (rid && !knownAdminSubIds.has(rid)) {
+            knownAdminSubIds.add(rid);
+            changed = true;
+            pushLiveNotification(
+              `New ${(s.mode || 'intake').toUpperCase()} Submission (${rid})`,
+              `${s.full_name || 'Applicant'} · ${s.country || ''}`,
+              '#admin',
+              `adm-sub-${rid}`
+            );
+          }
+        }
+        if (changed && currentTab === 'admin') {
+          renderAdminPanel();
+        }
+      } catch {}
+    }
+
     function pushLiveNotification(headline, meta, url, id) {
       const nid = id || String(Date.now());
       if (notifications.some(n => n.id === nid)) return;
@@ -5420,20 +5568,27 @@
       notifications = notifications.slice(0, 20);
       persistNotifState();
       renderNotificationBell();
-      showToast(headline, meta);
-      if ('Notification' in window && Notification.permission === 'granted') {
-        new Notification('UMMAH WATCH', { body: `${headline} (${meta})`, tag: nid });
-      }
+      showToast(headline, meta, url);
+      playSoftAlertChime();
+      dispatchDesktopNotification('UMMAH WATCH', `${headline} (${meta})`, url, nid);
     }
 
     let toastTimer = null;
-    function showToast(headline, meta) {
+    let lastToastUrl = '#';
+    function showToast(headline, meta, url) {
+      lastToastUrl = url || '#';
       document.getElementById('toast-headline').textContent = headline;
       document.getElementById('toast-meta').textContent = meta;
       const el = document.getElementById('alert-toast');
+      el.style.cursor = lastToastUrl && lastToastUrl !== '#' ? 'pointer' : 'default';
+      el.onclick = (ev) => {
+        if (ev.target && ev.target.tagName === 'BUTTON') return;
+        if (lastToastUrl === '#admin') { switchTab('admin'); hideToast(); }
+        else if (lastToastUrl && lastToastUrl !== '#') { window.open(lastToastUrl, '_blank', 'noopener'); hideToast(); }
+      };
       el.classList.add('show');
       if (toastTimer) clearTimeout(toastTimer);
-      toastTimer = setTimeout(hideToast, 6500);
+      toastTimer = setTimeout(hideToast, 7500);
     }
     function hideToast() { document.getElementById('alert-toast').classList.remove('show'); }
 
@@ -5636,12 +5791,23 @@
         }
       });
 
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('/sw.js').catch(() => {});
+      }
       loadLiveUnhcr();
       loadLiveWorldBank();
       loadLiveOpenAlex();
       loadLiveConditions();
       loadLiveNews(false, true);
-      setInterval(() => { loadLiveNews(true, true); loadLiveConditions(); }, 5 * 60 * 1000);
+      setTimeout(() => pollAdminUpdates(), 4000);
+      setInterval(() => { loadLiveNews(true, true); loadLiveConditions(); }, 2 * 60 * 1000);
+      setInterval(() => { pollAdminUpdates(); }, 90 * 1000);
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) {
+          loadLiveNews(true, true);
+          pollAdminUpdates();
+        }
+      });
     });
   </script>
 </body>
