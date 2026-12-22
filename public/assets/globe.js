@@ -306,6 +306,23 @@ class UmmahObservatoryGlobe {
       };
     };
 
+    this.canvas.style.touchAction = 'none';
+    this.activePointers = new Map();
+    this.pinchStartDist = 0;
+    this.pinchStartScale = this.targetScale;
+    this.wasPinching = false;
+
+    const getPinchDist = () => {
+      const pts = Array.from(this.activePointers.values());
+      if (pts.length < 2) return 0;
+      return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+    };
+
+    // Prevent iOS Safari / Android Chrome page zoom when pinching on the 3D globe
+    this.canvas.addEventListener('touchmove', (e) => {
+      if (e.touches && e.touches.length >= 2) e.preventDefault();
+    }, { passive: false });
+
     this.canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
       const delta = e.deltaY < 0 ? 0.16 : -0.16;
@@ -314,18 +331,46 @@ class UmmahObservatoryGlobe {
 
     this.canvas.addEventListener('pointerdown', (e) => {
       const p = getPos(e);
-      this.isDragging = true;
-      this.dragDist = 0;
-      this.lastX = p.x;
-      this.lastY = p.y;
+      this.activePointers.set(e.pointerId, p);
+      try { this.canvas.setPointerCapture(e.pointerId); } catch {}
       this.targetRot = null;
-      this.canvas.setPointerCapture(e.pointerId);
-      this.canvas.style.cursor = 'grabbing';
+
+      if (this.activePointers.size === 2) {
+        this.isDragging = false;
+        this.wasPinching = true;
+        this.pinchStartDist = getPinchDist();
+        this.pinchStartScale = this.targetScale;
+        this.hideTooltip();
+        return;
+      }
+
+      if (this.activePointers.size === 1) {
+        this.isDragging = true;
+        this.wasPinching = false;
+        this.dragDist = 0;
+        this.lastX = p.x;
+        this.lastY = p.y;
+        this.canvas.style.cursor = 'grabbing';
+      }
     });
 
     this.canvas.addEventListener('pointermove', (e) => {
       const p = getPos(e);
       this.isPointerInside = true;
+      if (this.activePointers.has(e.pointerId)) {
+        this.activePointers.set(e.pointerId, p);
+      }
+
+      // 2-Finger Pinch-to-Zoom on Mobile / Touchscreens
+      if (this.activePointers.size >= 2) {
+        const dist = getPinchDist();
+        if (this.pinchStartDist > 10 && dist > 0) {
+          const ratio = dist / this.pinchStartDist;
+          this.setZoom(this.pinchStartScale * ratio);
+        }
+        this.hideTooltip();
+        return;
+      }
 
       if (this.isDragging) {
         const dx = p.x - this.lastX;
@@ -355,26 +400,46 @@ class UmmahObservatoryGlobe {
       }
     });
 
-    this.canvas.addEventListener('pointerup', (e) => {
-      if (this.isDragging && this.dragDist < 6) {
-        const p = getPos(e);
-        const hit = this.hitTest(p.x, p.y);
-        if (hit) {
-          this.flyTo(hit.centroid[0], hit.centroid[1], hit.iso, Math.max(this.targetScale, 1.55));
-          if (this.onHoverCountry) this.onHoverCountry(hit, hit.crisis, hit.reg);
-          if (this.onSelectCountry) {
-            this.onSelectCountry(hit, hit.crisis, hit.reg);
+    const endPointer = (e) => {
+      const wasSingleTap = this.isDragging && !this.wasPinching && this.dragDist < 6 && this.activePointers.size <= 1;
+      this.activePointers.delete(e.pointerId);
+      if (this.activePointers.size === 1) {
+        // Transition smoothly from 2-finger pinch back to 1-finger drag
+        const rem = Array.from(this.activePointers.values())[0];
+        this.isDragging = true;
+        this.lastX = rem.x;
+        this.lastY = rem.y;
+        this.pinchStartDist = 0;
+        return;
+      }
+      if (this.activePointers.size === 0) {
+        if (wasSingleTap) {
+          const p = getPos(e);
+          const hit = this.hitTest(p.x, p.y);
+          if (hit) {
+            this.flyTo(hit.centroid[0], hit.centroid[1], hit.iso, Math.max(this.targetScale, 1.55));
+            if (this.onHoverCountry) this.onHoverCountry(hit, hit.crisis, hit.reg);
+            if (this.onSelectCountry) {
+              this.onSelectCountry(hit, hit.crisis, hit.reg);
+            }
           }
         }
+        this.isDragging = false;
+        this.wasPinching = false;
+        this.pinchStartDist = 0;
+        this.canvas.style.cursor = this.hoveredFeature ? 'pointer' : 'grab';
       }
-      this.isDragging = false;
-      this.canvas.style.cursor = this.hoveredFeature ? 'pointer' : 'grab';
-    });
+    };
+
+    this.canvas.addEventListener('pointerup', endPointer);
+    this.canvas.addEventListener('pointercancel', endPointer);
 
     this.canvas.addEventListener('pointerleave', () => {
-      this.isPointerInside = false;
-      this.hoveredFeature = null;
-      this.hideTooltip();
+      if (this.activePointers.size === 0) {
+        this.isPointerInside = false;
+        this.hoveredFeature = null;
+        this.hideTooltip();
+      }
     });
   }
 
