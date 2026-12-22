@@ -3153,8 +3153,10 @@
         }
 
         if (currentTab === 'news') renderNewsList();
+        if (currentTab === 'crises') { renderCrisesList(); renderUmmahIssues(); }
         if (currentTab === 'solutions') renderSolutionsDesk();
         if (currentTab === 'countries') renderCountryProfileStage();
+        if (currentTab === 'observatory') renderWatchlist();
       } catch {
         const list = document.getElementById('news-list');
         if (list && !liveNewsArticles.length) {
@@ -5836,8 +5838,10 @@
               <a href="${data.source_url}" target="_blank" rel="noopener noreferrer" class="issue-ext-link ltr">Verify World Bank ↗</a>`;
           }
           renderWatchlist();
-          if (currentTab === 'data') renderDataDesk();
-          if (currentTab === 'countries') renderCountryProfileStage();
+          if (currentTab === 'data') { renderDataDesk(); renderCharts(); }
+          if (currentTab === 'countries') { renderCountryDirectory(); renderCountryProfileStage(); }
+          if (currentTab === 'synergy') renderUmmahSynergy();
+          if (currentTab === 'crises') renderCrisesList();
         } else if (bar) {
           bar.innerHTML = `<span><strong style="color:#D4848C;">FALLBACK SNAPSHOT</strong> &middot; Live World Bank API unavailable (${escHtml(data.error || 'timeout')}). Showing last curated baseline.</span><a href="https://data.worldbank.org/" target="_blank" rel="noopener noreferrer" class="issue-ext-link ltr">Verify World Bank ↗</a>`;
         }
@@ -5887,6 +5891,15 @@
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('/sw.js').catch(() => {});
       }
+      let lastMacroRefreshMs = Date.now();
+      function refreshMacroTabs(force = false) {
+        const now = Date.now();
+        if (!force && (now - lastMacroRefreshMs) < 10 * 60 * 1000) return;
+        lastMacroRefreshMs = now;
+        loadLiveUnhcr();
+        loadLiveWorldBank();
+        loadLiveOpenAlex();
+      }
       setTimeout(() => trackSiteVisit(), 1500);
       loadLiveUnhcr();
       loadLiveWorldBank();
@@ -5894,11 +5907,15 @@
       loadLiveConditions();
       loadLiveNews(false, true);
       setTimeout(() => pollAdminUpdates(), 4000);
+      // Full auto-refresh across ALL 9 tabs
       setInterval(() => { loadLiveNews(true, true); loadLiveConditions(); }, 2 * 60 * 1000);
+      setInterval(() => { refreshMacroTabs(true); }, 10 * 60 * 1000);
       setInterval(() => { pollAdminUpdates(); }, 90 * 1000);
       document.addEventListener('visibilitychange', () => {
         if (!document.hidden) {
           loadLiveNews(true, true);
+          loadLiveConditions();
+          refreshMacroTabs(false);
           pollAdminUpdates();
         }
       });
