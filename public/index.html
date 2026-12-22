@@ -1431,72 +1431,128 @@
     /* Native App-Like Mobile Bottom Navigation Bar (hidden on laptop/desktop) */
     .mobile-bottom-nav { display: none; }
 
-    /* ================= CLEAN APP-LIKE MOBILE EDITION (<= 640px: ZERO CLUTTER, CRISP DEPTH) ================= */
+    /* ================= CALM REUTERS / FT MOBILE EDITION (<= 640px: MINIMAL TEXT, SOFT PALETTE, ZERO OVERWHELM) ================= */
     @media (max-width: 640px) {
-      /* Remove verbose desktop-only text & telemetry clutter on mobile */
-      .obs-kicker, .obs-legend, .source-health-strip, .scope-pill-bar, .kpi-sub,
-      .desk-head p, .desk-sub, .macro-deck-head p, .cp-kicker, .hint-desktop,
+      /* Eye-friendly desaturated dark editorial palette (zero harsh glare) */
+      :root {
+        --white: #E4E4E7;
+        --alabaster: #B4B8C2;
+        --silver: #7E838F;
+        --gold: #B39D77;
+        --gold-bright: #C6B18B;
+        --crimson-bright: #B06A72;
+        --amber: #9E8A6E;
+        --live-green: #A3B59A;
+      }
+
+      /* Remove ALL verbose text, heavy sub-cards, and visual clutter on phone */
+      .obs-kicker, .obs-title, .obs-legend, .source-health-strip, .scope-pill-bar, .kpi-sub,
+      .desk-head p, .desk-sub, .macro-deck-head, .cp-kicker, .hint-desktop,
       .macro-card p, .news-row p, .crisis-item p, .impact-box, .desk-mode-card p,
-      .cp-subtitle, .top-bar-left {
+      .desk-mode-strip, .cp-subtitle, .top-bar-left, .watch-foot .btn-outline,
+      #notif-bell-lbl {
         display: none !important;
       }
+
+      /* Calm monochrome editorial tags (no loud rainbow badges on phone) */
+      .badge-breaking, .badge-direct, .badge-indirect, .sev-badge, .comm-pill {
+        background: rgba(255, 255, 255, 0.045) !important;
+        border: 1px solid rgba(255, 255, 255, 0.09) !important;
+        color: #A1A6B3 !important;
+        font-size: 9px !important;
+        padding: 2px 6px !important;
+        letter-spacing: 0.06em !important;
+      }
+      .badge-breaking { color: #C2848B !important; border-color: rgba(194, 132, 139, 0.28) !important; }
+
       /* Fixed Native App Bottom Navigation Bar */
       .mobile-bottom-nav {
         display: grid !important;
         grid-template-columns: repeat(5, 1fr);
         position: fixed; left: 0; right: 0; bottom: 0; z-index: 85;
-        height: 62px; padding: 6px 4px env(safe-area-inset-bottom, 6px);
-        background: rgba(11, 13, 19, 0.94);
+        height: 60px; padding: 6px 4px env(safe-area-inset-bottom, 6px);
+        background: rgba(10, 11, 15, 0.95);
         backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
-        border-top: 1px solid rgba(255, 255, 255, 0.12);
-        box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.88);
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
+        box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.72);
       }
       .mobile-bnav-btn {
         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-        background: none; border: 0; color: var(--silver); font-family: var(--font-sans);
+        background: none; border: 0; color: #7E838F; font-family: var(--font-sans);
         font-size: 10px; font-weight: 500; cursor: pointer; position: relative; padding: 4px 2px;
       }
-      .mobile-bnav-btn svg { width: 18px; height: 18px; stroke-width: 1.8; }
-      .mobile-bnav-btn.active { color: var(--gold-bright); font-weight: 600; }
+      .mobile-bnav-btn svg { width: 18px; height: 18px; stroke-width: 1.7; }
+      .mobile-bnav-btn.active { color: #E4E4E7; font-weight: 600; }
       .mobile-bnav-btn.active::before {
-        content: ""; position: absolute; top: -6px; left: 24%; right: 24%; height: 2px;
-        background: var(--gold-bright); border-radius: 2px;
-        box-shadow: 0 0 10px rgba(214, 188, 136, 0.7);
+        content: ""; position: absolute; top: -6px; left: 28%; right: 28%; height: 2px;
+        background: #B39D77; border-radius: 2px;
       }
       .main-stage { padding-bottom: 76px !important; }
       #alert-toast { bottom: 72px !important; }
-      /* Crisp compact mobile titles & single-row swipeable filter pills */
-      .obs-title, .desk-head h1, .desk-title {
-        font-size: 21px !important; line-height: 1.2 !important; margin: 0 !important;
+
+      /* Compact single-line mobile titles & swipeable pills */
+      .desk-head h1, .desk-title {
+        font-size: 20px !important; line-height: 1.25 !important; margin: 0 !important; font-weight: 600 !important;
       }
-      .obs-header { padding: 10px 14px 4px !important; gap: 8px !important; }
+      .obs-header { padding: 8px 12px 2px !important; gap: 0 !important; }
       .filter-pills {
         flex-wrap: nowrap !important; overflow-x: auto !important; -webkit-overflow-scrolling: touch;
         padding-bottom: 4px; gap: 6px !important; scrollbar-width: none;
       }
       .filter-pills::-webkit-scrollbar { display: none; }
-      .filter-pills .pill { flex-shrink: 0; white-space: nowrap; padding: 5px 10px !important; font-size: 11px !important; }
-      .obs-footer-hud { padding: 4px 14px 8px !important; justify-content: center !important; }
-      .globe-theater { min-height: 330px !important; }
-      /* Compact 2-col app-style Macro Dashboard & 3-col News Mode Strip */
-      .macro-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px !important; }
-      .macro-card { padding: 12px !important; gap: 4px !important; }
-      .macro-val { font-size: 22px !important; }
-      .macro-label { font-size: 10px !important; }
-      .desk-mode-strip { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 8px !important; }
-      .desk-mode-card { padding: 10px 8px !important; text-align: center; }
-      /* Clean app-like card spacing & unmistakable mobile shadows */
-      .cp-card, .con-kpi-card, .kpi-cell, .macro-card, .desk-mode-card, .list-shell {
-        border-radius: 10px !important;
-        box-shadow: 0 12px 28px -4px rgba(0, 0, 0, 0.92), 0 0 0 1px rgba(255, 255, 255, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.13) !important;
+      .filter-pills .pill {
+        flex-shrink: 0; white-space: nowrap; padding: 5px 10px !important; font-size: 11px !important;
+        background: rgba(255,255,255,0.03) !important; border-color: rgba(255,255,255,0.08) !important;
       }
-      .news-row { padding: 12px !important; gap: 10px !important; }
-      .news-thumb { height: 145px !important; border-radius: 6px !important; }
-      .news-row h3 { font-size: 16.5px !important; line-height: 1.28 !important; }
-      .desk-view { padding: 12px 12px 32px !important; }
-      .top-bar { padding: 6px 12px !important; justify-content: flex-end !important; }
+      .filter-pills .pill.active {
+        background: rgba(255,255,255,0.09) !important; border-color: rgba(198,177,139,0.4) !important; color: #E4E4E7 !important;
+      }
+      .obs-footer-hud { padding: 2px 12px 8px !important; justify-content: center !important; opacity: 0.78; }
+      .globe-theater { min-height: 320px !important; }
+      #ummah-globe-canvas { touch-action: none !important; }
+
+      /* Reuters / Apple News compact horizontal news & crisis rows (text left, crisp small thumb right) */
+      .news-row {
+        display: grid !important;
+        grid-template-columns: 1fr 84px !important;
+        gap: 12px !important;
+        padding: 14px 12px !important;
+        align-items: start !important;
+        background: transparent !important;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.065) !important;
+      }
+      .news-row .news-thumb {
+        order: 2 !important; width: 84px !important; height: 68px !important;
+        border-radius: 6px !important; margin: 0 !important;
+      }
+      .news-row > div { order: 1 !important; }
+      .news-row h3 {
+        font-family: var(--font-sans) !important; font-size: 15px !important; font-weight: 600 !important;
+        line-height: 1.35 !important; color: #E4E4E7 !important;
+        display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+      }
+      .crisis-row-grid {
+        grid-template-columns: 1fr 78px !important; gap: 12px !important; align-items: start !important;
+      }
+      .crisis-row-thumb { order: 2; width: 78px !important; height: 64px !important; border-radius: 6px !important; }
+
+      /* Clean 2x3 quiet macro stat tiles */
+      .macro-deck { padding: 14px 12px 20px !important; }
+      .macro-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px !important; }
+      .macro-card { padding: 12px !important; gap: 3px !important; }
+      .macro-val { font-size: 20px !important; color: #E4E4E7 !important; }
+      .macro-label { font-size: 10px !important; color: #7E838F !important; }
+
+      /* Quiet, refined soft shadows (no harsh borders or visual overload) */
+      .cp-card, .con-kpi-card, .kpi-cell, .macro-card, .list-shell {
+        background: #101218 !important;
+        border: 1px solid rgba(255, 255, 255, 0.07) !important;
+        border-radius: 10px !important;
+        box-shadow: 0 8px 24px -4px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+      }
+      .desk-view { padding: 12px 12px 28px !important; }
+      .top-bar { padding: 6px 12px !important; justify-content: flex-end !important; background: #0B0C10 !important; }
       .top-bar-right { width: 100%; justify-content: space-between; }
-      #notif-bell-lbl { display: none !important; }
     }
     @media (prefers-reduced-motion: reduce) {
       .uw-skeleton, .tab-view.active { animation: none !important; }
