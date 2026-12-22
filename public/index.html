@@ -1880,7 +1880,12 @@
 
             <div class="split-workspace">
               <div>
-                <div id="crises-list" class="list-shell"></div>
+                <div id="crises-list" class="list-shell">
+                  <div style="display:grid;gap:12px;padding:16px;">
+                    <div class="uw-skel-card"><div class="uw-skeleton" style="height:10px;width:30%;"></div><div class="uw-skeleton" style="height:20px;width:72%;"></div><div class="uw-skeleton" style="height:12px;width:90%;"></div></div>
+                    <div class="uw-skel-card"><div class="uw-skeleton" style="height:10px;width:26%;"></div><div class="uw-skeleton" style="height:20px;width:68%;"></div><div class="uw-skeleton" style="height:12px;width:85%;"></div></div>
+                  </div>
+                </div>
                 <div id="crises-expand-wrap" style="margin-top:14px;text-align:center;"></div>
               </div>
               <aside id="crisis-hover-panel" class="hover-preview-sticky" aria-label="Crisis visual preview and verified source links"></aside>
@@ -1982,7 +1987,15 @@
                 <div class="uw-skel-card"><div class="uw-skeleton" style="height:10px;width:32%;"></div><div class="uw-skeleton" style="height:20px;width:80%;"></div><div class="uw-skeleton" style="height:12px;width:90%;"></div></div>
               </div>
             </div>
-            <aside id="news-hover-panel" class="hover-preview-sticky" aria-label="News visual preview and impact analysis"></aside>
+            <aside id="news-hover-panel" class="hover-preview-sticky" aria-label="News visual preview and impact analysis">
+              <div class="uw-skel-card" style="padding:16px;">
+                <div class="uw-skeleton" style="height:175px;width:100%;"></div>
+                <div class="uw-skeleton" style="height:12px;width:45%;"></div>
+                <div class="uw-skeleton" style="height:22px;width:88%;"></div>
+                <div class="uw-skeleton" style="height:12px;width:96%;"></div>
+                <div class="uw-skeleton" style="height:12px;width:72%;"></div>
+              </div>
+            </aside>
           </div>
         </section>
 
@@ -2074,7 +2087,7 @@
             <span id="data-table-count" class="mono ltr" style="font-size:10.5px;color:var(--silver);">70 Countries</span>
           </div>
           <div id="wb-provenance-bar" class="source-health-strip" style="margin-top:10px;">
-            <span>Loading live World Bank API provenance...</span>
+            <span class="uw-skeleton" style="display:inline-block;height:12px;width:260px;"></span>
           </div>
 
           <!-- Full 70-Country Interactive Matrix Table -->
@@ -2209,7 +2222,9 @@
 
           <div class="sol-shell">
             <aside id="sol-nav-list" class="sol-list-panel" aria-label="Prophetic Action Playbooks"></aside>
-            <div id="sol-stage" class="sol-stage"></div>
+            <div id="sol-stage" class="sol-stage">
+              <div class="uw-skel-card"><div class="uw-skeleton" style="height:12px;width:40%;"></div><div class="uw-skeleton" style="height:24px;width:75%;"></div><div class="uw-skeleton" style="height:14px;width:92%;"></div><div class="uw-skeleton" style="height:14px;width:84%;"></div></div>
+            </div>
           </div>
         </section>
 
@@ -2292,7 +2307,9 @@
             </div>
           </div>
 
-          <div id="con-stage" style="display:grid;gap:20px;"></div>
+          <div id="con-stage" style="display:grid;gap:20px;">
+            <div class="uw-skel-card"><div class="uw-skeleton" style="height:14px;width:38%;"></div><div class="uw-skeleton" style="height:32px;width:60%;"></div><div class="uw-skeleton" style="height:16px;width:100%;"></div><div class="uw-skeleton" style="height:16px;width:88%;"></div></div>
+          </div>
         </section>
 
         <!-- =================================================================
@@ -3225,6 +3242,12 @@
       const t = T();
       const btn = document.getElementById('btn-sync-news');
       if (btn && !silentBg) btn.textContent = t.btnSyncing;
+      if (forceRefresh && !silentBg) {
+        const nl = document.getElementById('news-list');
+        if (nl) {
+          nl.innerHTML = `<div style="display:grid;gap:12px;padding:16px;">${[1,2,3].map(() => `<div class="uw-skel-card"><div class="uw-skeleton" style="height:10px;width:34%;"></div><div class="uw-skeleton" style="height:20px;width:82%;"></div><div class="uw-skeleton" style="height:12px;width:92%;"></div></div>`).join('')}</div>`;
+        }
+      }
       try {
         const url = `/api/live/news?range=all${forceRefresh ? '&refresh=1' : ''}`;
         const res = await fetch(url, { cache: 'no-store' });
@@ -5253,7 +5276,11 @@
             </div>
             <div id="adm-sync-msg" class="mono" style="font-size:10px;color:var(--gold-bright);"></div>
             <div id="adm-sync-log-box" class="table-scroll-wrap" style="margin-top:0;">
-              <div style="padding:12px;font-size:12px;color:var(--silver);">Loading sync audit history...</div>
+              <div style="display:grid;gap:8px;padding:12px;">
+                <div class="uw-skeleton" style="height:26px;width:100%;"></div>
+                <div class="uw-skeleton" style="height:26px;width:100%;"></div>
+                <div class="uw-skeleton" style="height:26px;width:100%;"></div>
+              </div>
             </div>
           </div>
 
@@ -6034,7 +6061,7 @@
       }
       await handleOAuthReturn();
       await loadCurrentUser();
-      setTimeout(() => trackSiteVisit(), 600);
+      trackSiteVisit();
       renderNotificationBell();
       renderGlobeInspector('PSE');
       renderWatchlist();
