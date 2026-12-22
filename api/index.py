@@ -504,8 +504,20 @@ def minutes_since_last_news_email() -> float:
 def parse_ua_summary(ua: str):
     s = (ua or "").lower()
     if any(b in s for b in ("bot", "crawler", "spider", "headless", "curl/", "python-urllib", "vercel-cron", "uptime", "lighthouse", "slurp")):
-        return "Bot", "Bot", True
+        return "Bot", "Bot", "Bot", True
     device = "Mobile" if any(m in s for m in ("iphone", "android", "mobile", "ipad", "ipod")) else "Desktop"
+    if "iphone" in s or "ipad" in s or "ios" in s:
+        os_name = "iOS"
+    elif "android" in s:
+        os_name = "Android"
+    elif "windows" in s:
+        os_name = "Windows"
+    elif "mac os" in s or "macintosh" in s:
+        os_name = "macOS"
+    elif "linux" in s:
+        os_name = "Linux"
+    else:
+        os_name = "Other"
     if "edg/" in s or "edge/" in s:
         browser = "Edge"
     elif "chrome/" in s and "safari/" in s:
@@ -516,7 +528,7 @@ def parse_ua_summary(ua: str):
         browser = "Safari"
     else:
         browser = "Other"
-    return device, browser, False
+    return device, browser, os_name, False
 
 
 def send_visitor_owner_alert(visit: dict, today_count: int):
@@ -623,9 +635,10 @@ def record_login_history(user: dict, provider: str, headers):
     """Permanently record every Google & Email sign-in in Supabase data_records (domain='login_history')."""
     try:
         ua = headers.get("User-Agent", "")
-        device, browser, _ = parse_ua_summary(ua)
+        device, browser, os_name, _ = parse_ua_summary(ua)
         country = urllib.parse.unquote(headers.get("x-vercel-ip-country", "") or "Unknown")[:40]
         city = urllib.parse.unquote(headers.get("x-vercel-ip-city", "") or "")[:60]
+        region = urllib.parse.unquote(headers.get("x-vercel-ip-country-region", "") or "")[:40]
         ip = extract_client_ip(headers)
         now = now_iso()
         ev_id = f"lg_{int(time.time() * 1000)}_{secrets.token_hex(4)}"
@@ -637,7 +650,9 @@ def record_login_history(user: dict, provider: str, headers):
             "provider": (provider or "email").lower(),
             "country": country,
             "city": city,
+            "region": region,
             "ip": ip,
+            "os": os_name,
             "device": device,
             "browser": browser,
             "logged_in_at": now,
@@ -715,11 +730,12 @@ def db_list_login_history(limit: int = 100):
 
 def record_site_visit(headers, body: dict, user):
     ua = headers.get("User-Agent", "")
-    device, browser, is_bot = parse_ua_summary(ua)
+    device, browser, os_name, is_bot = parse_ua_summary(ua)
     if is_bot:
         return {"recorded": False, "reason": "bot"}
     country = urllib.parse.unquote(headers.get("x-vercel-ip-country", "") or "Unknown")[:40]
     city = urllib.parse.unquote(headers.get("x-vercel-ip-city", "") or "")[:60]
+    region = urllib.parse.unquote(headers.get("x-vercel-ip-country-region", "") or "")[:40]
     ip = extract_client_ip(headers)
     raw_ref = str((body or {}).get("referrer") or "").strip()[:240]
     if not raw_ref or "ummah-watch.vercel.app" in raw_ref:
@@ -729,8 +745,11 @@ def record_site_visit(headers, body: dict, user):
             ref_label = urllib.parse.urlparse(raw_ref).netloc or raw_ref[:80]
         except Exception:
             ref_label = raw_ref[:80]
-    tab = str((body or {}).get("tab") or "observatory")[:40]
+    tab = str((body or {}).get("tab") or "globe")[:40]
     path = str((body or {}).get("path") or "/")[:120]
+    screen = str((body or {}).get("screen") or "")[:32]
+    lang = str((body or {}).get("lang") or "")[:24]
+    tz = str((body or {}).get("tz") or "")[:48]
     vid = str((body or {}).get("visit_id") or secrets.token_hex(8))[:40]
     user_email = (user or {}).get("email", "")
     now = now_iso()
@@ -738,13 +757,19 @@ def record_site_visit(headers, body: dict, user):
         "visit_id": vid,
         "country": country,
         "city": city,
+        "region": region,
         "ip": ip,
+        "os": os_name,
         "device": device,
         "browser": browser,
+        "screen": screen,
+        "lang": lang,
+        "tz": tz,
         "referrer": ref_label,
         "path": path,
         "tab": tab,
         "user_email": user_email,
+        "is_guest": not bool(user_email),
         "visited_at": now,
     }
     rec = [{
@@ -2126,7 +2151,7 @@ class handler(BaseHTTPRequestHandler):
             if not self.require_admin():
                 return
             visitors, _ = db_list_visitors(500)
-            lines = ["Time UTC,Country,City,Device,Browser,Source,User Email,Tab,Path"]
+            lines = ["Time UTC,Country,City,Region,IP,OS,Device,Browser,Screen,Language,Timezone,Source,User Email,Status,Tab"]
             def csv_esc(val):
                 s = str(val or "").replace('"', '""')
                 return f'"{s}"'
@@ -2135,12 +2160,18 @@ class handler(BaseHTTPRequestHandler):
                     csv_esc(v.get("visited_at", "")),
                     csv_esc(v.get("country", "")),
                     csv_esc(v.get("city", "")),
+                    csv_esc(v.get("region", "")),
+                    csv_esc(v.get("ip", "")),
+                    csv_esc(v.get("os", "")),
                     csv_esc(v.get("device", "")),
                     csv_esc(v.get("browser", "")),
+                    csv_esc(v.get("screen", "")),
+                    csv_esc(v.get("lang", "")),
+                    csv_esc(v.get("tz", "")),
                     csv_esc(v.get("referrer", "")),
                     csv_esc(v.get("user_email") or "Guest"),
+                    csv_esc("Guest" if not v.get("user_email") else "Signed In"),
                     csv_esc(v.get("tab", "")),
-                    csv_esc(v.get("path", "/")),
                 ]))
             body = ("\n".join(lines) + "\n").encode("utf-8")
             self.send_response(200)
