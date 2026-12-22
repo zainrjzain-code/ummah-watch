@@ -596,6 +596,74 @@ def db_list_visitors(limit: int = 80):
     return rows, metrics
 
 
+def record_login_history(user: dict, provider: str, headers):
+    """Permanently record every Google & Email sign-in in Supabase data_records (domain='login_history')."""
+    try:
+        ua = headers.get("User-Agent", "")
+        device, browser, _ = parse_ua_summary(ua)
+        country = urllib.parse.unquote(headers.get("x-vercel-ip-country", "") or "Unknown")[:40]
+        city = urllib.parse.unquote(headers.get("x-vercel-ip-city", "") or "")[:60]
+        now = now_iso()
+        ev_id = f"lg_{int(time.time() * 1000)}_{secrets.token_hex(4)}"
+        entry = {
+            "event_id": ev_id,
+            "email": (user.get("email") or "").strip().lower(),
+            "name": user.get("name") or (user.get("email") or "Member").split("@")[0],
+            "role": user.get("role") or "user",
+            "provider": (provider or "email").lower(),
+            "country": country,
+            "city": city,
+            "device": device,
+            "browser": browser,
+            "logged_in_at": now,
+        }
+        rec = [{
+            "source_id": entry["provider"],
+            "stable_id": ev_id,
+            "source_name": entry["email"],
+            "source_url": "https://ummah-watch.vercel.app/#admin",
+            "publication_date": now[:10],
+            "payload": entry,
+        }]
+        sync_engine.upsert_domain_records("login_history", rec, False, USE_SUPABASE, sb_request, TMP_DB_PATH)
+    except Exception:
+        pass
+
+
+def db_list_login_history(limit: int = 100):
+    rows = []
+    if USE_SUPABASE:
+        try:
+            raw = sb_request("GET", f"data_records?domain=eq.login_history&select=stable_id,last_fetched_at,payload_json&order=last_fetched_at.desc&limit={limit}")
+            for r in raw:
+                pl = r.get("payload_json") or {}
+                if isinstance(pl, str):
+                    try:
+                        pl = json.loads(pl)
+                    except Exception:
+                        pl = {}
+                pl["event_id"] = r.get("stable_id") or pl.get("event_id", "")
+                pl["logged_in_at"] = pl.get("logged_in_at") or r.get("last_fetched_at") or ""
+                rows.append(pl)
+        except Exception:
+            rows = []
+    if not rows:
+        sync_engine.init_sync_tables(TMP_DB_PATH)
+        conn = sqlite3.connect(TMP_DB_PATH)
+        conn.row_factory = sqlite3.Row
+        raw = conn.execute("SELECT stable_id, last_fetched_at, payload_json FROM data_records WHERE domain = 'login_history' ORDER BY last_fetched_at DESC LIMIT ?", (limit,)).fetchall()
+        conn.close()
+        for r in raw:
+            try:
+                pl = json.loads(r["payload_json"] or "{}")
+            except Exception:
+                pl = {}
+            pl["event_id"] = r["stable_id"]
+            pl["logged_in_at"] = pl.get("logged_in_at") or r["last_fetched_at"]
+            rows.append(pl)
+    return rows
+
+
 def record_site_visit(headers, body: dict, user):
     ua = headers.get("User-Agent", "")
     device, browser, is_bot = parse_ua_summary(ua)
@@ -1802,6 +1870,7 @@ class handler(BaseHTTPRequestHandler):
                     raise ValueError("Unverified Google email")
                 g_name = (profile.get("name") or g_email.split("@")[0]).strip()[:100]
                 user = db_upsert_oauth_user(g_email, g_name)
+                record_login_history(user, "google", self.headers)
                 session_tok = sign_session_token(user)
                 self.send_redirect(
                     "/",
@@ -1848,6 +1917,7 @@ class handler(BaseHTTPRequestHandler):
             users = db_list_users()
             subs = db_list_intake(60)
             visitors, vmetrics = db_list_visitors(80)
+            login_hist = db_list_login_history(100)
             _, live_arts = fetch_live_news("month", "all", "all", "")
             self.send_json({
                 "status": "ok",
@@ -1860,12 +1930,44 @@ class handler(BaseHTTPRequestHandler):
                     "intake_verified": sum(1 for s in subs if s.get("status") in ("VERIFIED", "APPROVED")),
                     "visits_total": vmetrics["total_visits"],
                     "visits_today": vmetrics["today_visits"],
+                    "logins_total": len(login_hist),
                 },
                 "visitor_metrics": vmetrics,
                 "visitors": visitors,
+                "login_history": login_hist,
                 "submissions": subs,
                 "users": users,
             })
+            return
+
+        if p == "/api/admin/logins.csv":
+            if not self.require_admin():
+                return
+            hist = db_list_login_history(500)
+            lines = ["Time UTC,Email,Name,Role,Provider,Country,City,Device,Browser"]
+            def csv_esc(val):
+                s = str(val or "").replace('"', '""')
+                return f'"{s}"'
+            for h in hist:
+                lines.append(",".join([
+                    csv_esc(h.get("logged_in_at", "")),
+                    csv_esc(h.get("email", "")),
+                    csv_esc(h.get("name", "")),
+                    csv_esc(h.get("role", "")),
+                    csv_esc(h.get("provider", "")),
+                    csv_esc(h.get("country", "")),
+                    csv_esc(h.get("city", "")),
+                    csv_esc(h.get("device", "")),
+                    csv_esc(h.get("browser", "")),
+                ]))
+            body = ("\n".join(lines) + "\n").encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/csv; charset=utf-8")
+            self.send_header("Content-Disposition", 'attachment; filename="ummah-watch-login-history.csv"')
+            self.send_header("Cache-Control", "private, no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
             return
 
         if p == "/api/admin/visitors.csv":
@@ -2034,6 +2136,7 @@ class handler(BaseHTTPRequestHandler):
                 return
             user["alert_pref"] = "all"
             user["email_alerts_enabled"] = True
+            record_login_history(user, "email_register", self.headers)
             tok = sign_session_token(user)
             self.send_json({"status": "ok", "user": user}, 201, [("Set-Cookie", self.make_cookie(tok))])
             return
@@ -2059,6 +2162,7 @@ class handler(BaseHTTPRequestHandler):
             # Check env-configured primary Admin first using constant-time comparison
             if hmac.compare_digest(email_addr, ADMIN_EMAIL) and hmac.compare_digest(password, ADMIN_PASSWORD):
                 user = {"id": 1, "email": ADMIN_EMAIL, "name": "Platform Admin", "role": "admin", "alert_pref": "all", "email_alerts_enabled": True}
+                record_login_history(user, "admin_email", self.headers)
                 tok = sign_session_token(user)
                 self.send_json({"status": "ok", "user": user}, 200, [("Set-Cookie", self.make_cookie(tok))])
                 return
@@ -2076,6 +2180,7 @@ class handler(BaseHTTPRequestHandler):
                 "alert_pref": row.get("alert_pref", "all"),
                 "email_alerts_enabled": bool(row.get("email_alerts_enabled", True)),
             }
+            record_login_history(user, "email", self.headers)
             tok = sign_session_token(user)
             self.send_json({"status": "ok", "user": user}, 200, [("Set-Cookie", self.make_cookie(tok))])
             return
