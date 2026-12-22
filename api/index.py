@@ -2332,12 +2332,12 @@ class handler(BaseHTTPRequestHandler):
         if p == "/api/track/visit":
             ip = extract_client_ip(self.headers)
             now_t = time.time()
-            recent = [ts for ts in LOGIN_RATE_BUCKETS.get(f"v:{ip}", []) if now_t - ts < 60]
+            recent = [ts for ts in LOGIN_ATTEMPTS.get(f"v:{ip}", []) if now_t - ts < 60]
             if len(recent) >= 25:
                 self.send_json({"status": "ok", "recorded": False, "reason": "rate_limited"})
                 return
             recent.append(now_t)
-            LOGIN_RATE_BUCKETS[f"v:{ip}"] = recent
+            LOGIN_ATTEMPTS[f"v:{ip}"] = recent
             body = self.read_json_body(16384) or {}
             res = record_site_visit(self.headers, body, self.current_user())
             self.send_json({"status": "ok", **res})
