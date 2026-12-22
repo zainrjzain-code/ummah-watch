@@ -1294,7 +1294,26 @@
       .issue-vrow { padding: 14px 14px; }
       .crisis-item { padding: 14px 14px; }
       .news-row { padding: 14px 14px; }
+      .news-row h3 { font-size: 18px !important; line-height: 1.28 !important; }
+
+      /* Mobile-first polish: zero horizontal overflow, comfy tap targets, no iOS zoom */
+      html, body, .app-shell, .main-stage { overflow-x: hidden; max-width: 100vw; }
+      .globe-theater { min-height: 410px !important; }
+      .top-bar { padding: 8px 12px; gap: 8px; }
+      .top-bar-right { gap: 6px; width: 100%; justify-content: space-between; }
+      .notif-btn, .lang-select, .acct-avatar-btn { min-height: 36px; }
+      .btn { min-height: 38px; }
+      .sup-input, .sup-select, .sup-textarea, input[type="search"], input[type="text"], input[type="email"], input[type="password"] {
+        font-size: 16px !important;
+      }
+      .table-scroll-wrap { -webkit-overflow-scrolling: touch; border-radius: 3px; }
+      .admin-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px !important; }
+      .adm-cond-grid { grid-template-columns: 1fr !important; }
+      #alert-toast { left: 12px !important; right: 12px !important; bottom: 12px !important; max-width: calc(100vw - 24px) !important; }
+      .auth-card { width: calc(100vw - 24px) !important; max-width: 420px; padding: 20px 18px !important; }
     }
+    .adm-cond-grid { display: grid; grid-template-columns: 1fr 0.7fr 1.2fr 0.8fr; gap: 8px; align-items: center; }
+    @media (max-width: 820px) { .adm-cond-grid { grid-template-columns: 1fr 1fr; } }
   </style>
 </head>
 <body>
@@ -5010,15 +5029,52 @@
         const st = data.metrics || data.stats || {};
         const subs = data.submissions || [];
         const users = data.users || [];
+        const visitors = data.visitors || [];
+        const vm = data.visitor_metrics || {};
 
         stage.innerHTML = `
           <!-- Executive Admin KPIs -->
           <div class="admin-kpi-grid">
             <div class="con-kpi-card"><span class="mono" style="font-size:9px;color:var(--silver);">INDEXED NEWS</span><div class="con-kpi-val ltr">${st.news_articles ?? st.news_count ?? 0}</div></div>
             <div class="con-kpi-card"><span class="mono" style="font-size:9px;color:var(--silver);">ACCOUNTS</span><div class="con-kpi-val ltr">${st.users_total ?? st.users_count ?? 0}</div></div>
-            <div class="con-kpi-card"><span class="mono" style="font-size:9px;color:var(--gold);">TOTAL INTAKE</span><div class="con-kpi-val ltr">${st.intake_total ?? 0}</div></div>
-            <div class="con-kpi-card"><span class="mono" style="font-size:9px;color:#E0B27A;">PENDING REVIEW</span><div class="con-kpi-val ltr" style="color:#E0B27A;">${st.intake_pending ?? 0}</div></div>
-            <div class="con-kpi-card"><span class="mono" style="font-size:9px;color:var(--gold-bright);">VERIFIED / APPROVED</span><div class="con-kpi-val ltr" style="color:var(--gold-bright);">${st.intake_verified ?? 0}</div></div>
+            <div class="con-kpi-card"><span class="mono" style="font-size:9px;color:var(--live-green);">VISITS TODAY</span><div class="con-kpi-val ltr" style="color:var(--live-green);">${st.visits_today ?? vm.today_visits ?? 0}</div></div>
+            <div class="con-kpi-card"><span class="mono" style="font-size:9px;color:var(--gold);">TOTAL VISITS</span><div class="con-kpi-val ltr">${st.visits_total ?? vm.total_visits ?? 0}</div></div>
+            <div class="con-kpi-card"><span class="mono" style="font-size:9px;color:#E0B27A;">PENDING INTAKE</span><div class="con-kpi-val ltr" style="color:#E0B27A;">${st.intake_pending ?? 0}</div></div>
+          </div>
+
+          <!-- Live Site Visitor Inbox & Analytics (CSV / Google Sheets Export) -->
+          <div class="cp-card" style="display:grid;gap:12px;">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding-bottom:10px;border-bottom:1px solid var(--hairline);">
+              <div>
+                <h2 class="display" style="margin:0;font-size:20px;color:var(--white);">Live Visitor Inbox (${visitors.length})</h2>
+                <span class="mono" style="font-size:9.5px;color:var(--silver);">Real-time visits &middot; Mobile: ${vm.mobile_pct ?? 0}% &middot; Smart email alert enabled</span>
+              </div>
+              <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                <a class="btn btn-sm btn-gold" href="/api/admin/visitors.csv" download="ummah-watch-visitors.csv">Export CSV / Sheets</a>
+                <button class="btn btn-sm btn-outline" onclick="renderAdminPanel()">Refresh</button>
+              </div>
+            </div>
+            ${(vm.top_countries && vm.top_countries.length) ? `
+              <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                ${vm.top_countries.map(c => `<span class="scope-pill-bar ltr" style="font-size:9.5px;">${escHtml(c.country)}: <strong>${c.count}</strong></span>`).join('')}
+              </div>` : ''}
+            ${!visitors.length ? `<div style="padding:16px;text-align:center;color:var(--silver);font-size:12.5px;">No external visits recorded yet. Visits appear here automatically as people open UMMAH WATCH.</div>` : `
+              <div class="table-scroll-wrap" style="margin-top:0;">
+                <table class="data-matrix" style="min-width:640px;">
+                  <thead><tr><th>Time</th><th>Location</th><th>Device</th><th>Source</th><th>Visitor</th><th>Tab</th></tr></thead>
+                  <tbody>
+                    ${visitors.slice(0, 30).map(v => `
+                      <tr>
+                        <td class="mono ltr" style="color:var(--silver);">${v.visited_at ? new Date(v.visited_at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : '-'}</td>
+                        <td style="color:var(--white);">${escHtml([v.city, v.country].filter(Boolean).join(', ') || 'Unknown')}</td>
+                        <td class="mono ltr" style="font-size:10px;color:var(--alabaster);">${escHtml(v.device || 'Desktop')} &middot; ${escHtml(v.browser || '')}</td>
+                        <td class="mono ltr" style="font-size:10px;color:var(--gold-bright);">${escHtml(v.referrer || 'Direct')}</td>
+                        <td class="mono ltr" style="font-size:10.5px;color:${v.user_email ? 'var(--live-green)' : 'var(--silver)'};">${escHtml(v.user_email || 'Guest')}</td>
+                        <td class="mono ltr" style="font-size:10px;color:var(--silver);">${escHtml(v.tab || 'observatory')}</td>
+                      </tr>`).join('')}
+                  </tbody>
+                </table>
+              </div>`}
           </div>
 
           <!-- Support & Contribute Moderation Queue -->
@@ -5082,7 +5138,7 @@
               <h2 class="display" style="margin:0;font-size:20px;color:var(--white);">Manual Country Condition Control (Citation Required)</h2>
               <span class="mono" style="font-size:9.5px;color:var(--silver);">Updates cascade across 3D Globe, Watchlist, Data Matrix &amp; Country Profiles. Source URL &amp; Date required.</span>
             </div>
-            <div style="display:grid;grid-template-columns:1fr 0.7fr 1.2fr 0.8fr;gap:8px;align-items:center;">
+            <div class="adm-cond-grid">
               <select id="adm-cond-iso" class="sup-select">
                 ${(window.UMMAH_COUNTRIES || []).slice().sort((a,b)=>a.name.localeCompare(b.name)).map(c => `<option value="${c.iso3}">${escHtml(c.name)} (${c.condition})</option>`).join('')}
               </select>
@@ -5512,7 +5568,28 @@
 
     const knownAdminUserEmails = new Set();
     const knownAdminSubIds = new Set();
+    const knownAdminVisitIds = new Set();
     let adminMonitorBooted = false;
+
+    function trackSiteVisit() {
+      try {
+        let vid = sessionStorage.getItem('uw_visit_id');
+        if (vid) return;
+        vid = 'v_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+        sessionStorage.setItem('uw_visit_id', vid);
+        fetch('/api/track/visit', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            visit_id: vid,
+            referrer: document.referrer || '',
+            path: window.location.pathname || '/',
+            tab: (window.location.hash || '#observatory').replace('#', '') || 'observatory',
+          }),
+        }).catch(() => {});
+      } catch {}
+    }
 
     async function pollAdminUpdates() {
       if (!currentUser || currentUser.role !== 'admin') return;
@@ -5522,12 +5599,28 @@
         const data = await res.json();
         const users = data.users || [];
         const subs = data.submissions || [];
+        const visitors = data.visitors || [];
         let changed = false;
         if (!adminMonitorBooted) {
           users.forEach(u => { if (u.email) knownAdminUserEmails.add(String(u.email).toLowerCase()); });
           subs.forEach(s => { if (s.ref_id) knownAdminSubIds.add(String(s.ref_id)); });
+          visitors.forEach(v => { if (v.visit_id) knownAdminVisitIds.add(String(v.visit_id)); });
           adminMonitorBooted = true;
           return;
+        }
+        for (const v of visitors.slice(0, 5)) {
+          const vid = String(v.visit_id || '');
+          if (vid && !knownAdminVisitIds.has(vid)) {
+            knownAdminVisitIds.add(vid);
+            changed = true;
+            const loc = [v.city, v.country].filter(Boolean).join(', ') || 'Unknown';
+            pushLiveNotification(
+              `New Site Visitor (${loc})`,
+              `${v.device || 'Desktop'} · ${v.referrer || 'Direct'} · ${v.user_email || 'Guest'}`,
+              '#admin',
+              `adm-visit-${vid}`
+            );
+          }
         }
         for (const u of users) {
           const em = String(u.email || '').toLowerCase();
@@ -5794,6 +5887,7 @@
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('/sw.js').catch(() => {});
       }
+      setTimeout(() => trackSiteVisit(), 1500);
       loadLiveUnhcr();
       loadLiveWorldBank();
       loadLiveOpenAlex();
