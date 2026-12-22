@@ -22,7 +22,11 @@ def utc_now() -> str:
 
 
 def hash_payload(obj: dict) -> str:
-    canonical = json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    if isinstance(obj, dict):
+        stable = {k: v for k, v in obj.items() if k not in ("retrieved_at", "last_fetched_at")}
+    else:
+        stable = obj
+    canonical = json.dumps(stable, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:24]
 
 
@@ -168,9 +172,9 @@ def upsert_domain_records(
                     sb_updates.append((prev["id"], sb_row))
             if sb_inserts:
                 sb_req("POST", "data_records", sb_inserts)
-            for rid, sb_row in sb_updates[:40]:
+            for rid, sb_row in sb_updates[:6]:
                 sb_req("PATCH", f"data_records?id=eq.{rid}", sb_row)
-            for rk in removed_keys:
+            for rk in removed_keys[:6]:
                 old_id = (existing.get(rk) or {}).get("id")
                 if old_id:
                     sb_req("PATCH", f"data_records?id=eq.{old_id}", {"is_active": False, "last_fetched_at": now})
