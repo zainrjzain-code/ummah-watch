@@ -2718,6 +2718,10 @@
       document.querySelectorAll('.mobile-bnav-btn').forEach(b => b.classList.remove('active'));
       const mbBtn = document.getElementById(`mbnav-${tabId}`) || document.getElementById('mbnav-more');
       if (mbBtn) mbBtn.classList.add('active');
+      try {
+        const nextHash = tabId === 'globe' ? window.location.pathname : `#${tabId}`;
+        if (window.location.hash !== `#${tabId}`) history.replaceState(null, '', nextHash);
+      } catch {}
       if (window.innerWidth <= 640) window.scrollTo({ top: 0, behavior: 'smooth' });
 
       document.getElementById('view-globe').classList.toggle('hidden', tabId !== 'globe');
@@ -6225,6 +6229,23 @@
       await handleOAuthReturn();
       await loadCurrentUser();
       trackSiteVisit();
+      const validHashTabs = ['globe', 'crises', 'news', 'data', 'countries', 'solutions', 'support', 'contributions', 'admin'];
+      const initHash = (window.location.hash || '').replace('#', '').toLowerCase();
+      if (validHashTabs.includes(initHash) && initHash !== 'globe') {
+        setTimeout(() => switchTab(initHash), 80);
+      }
+      window.addEventListener('hashchange', () => {
+        const h = (window.location.hash || '').replace('#', '').toLowerCase();
+        if (validHashTabs.includes(h) && h !== currentTab) switchTab(h);
+      });
+      window.addEventListener('offline', () => {
+        showToast('Connection Offline', 'Showing cached data until internet reconnects.');
+      });
+      window.addEventListener('online', () => {
+        showToast('Back Online', 'Refreshing live intelligence feeds...');
+        loadLiveNews(true, true);
+        loadLiveConditions();
+      });
       renderNotificationBell();
       renderGlobeInspector('PSE');
       renderWatchlist();
