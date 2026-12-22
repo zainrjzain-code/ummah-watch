@@ -64,13 +64,15 @@ def init_sync_tables(db_path: str):
 
 
 def _load_existing_domain(domain: str, use_sb: bool, sb_req, db_path: str) -> dict:
-    """Return {record_key: {content_hash, is_active, payload}} for a domain."""
+    """Return {record_key: {id, content_hash, is_active, payload}} for a domain."""
     if use_sb:
         try:
-            rows = sb_req("GET", f"data_records?domain=eq.{urllib.parse.quote(domain)}&select=record_key,content_hash,is_active,payload_json")
+            rows = sb_req("GET", f"data_records?domain=eq.{urllib.parse.quote(domain)}&select=id,source_id,stable_id,content_hash,is_active,payload_json&limit=1000")
             out = {}
             for r in rows:
-                out[r["record_key"]] = {
+                rkey = f"{r.get('source_id', '')}:{r.get('stable_id', '')}"
+                out[rkey] = {
+                    "id": r.get("id"),
                     "content_hash": r.get("content_hash", ""),
                     "is_active": bool(r.get("is_active", True)),
                     "payload": r.get("payload_json") or {},
@@ -89,7 +91,7 @@ def _load_existing_domain(domain: str, use_sb: bool, sb_req, db_path: str) -> di
             pl = json.loads(r["payload_json"] or "{}")
         except Exception:
             pl = {}
-        out[r["record_key"]] = {"content_hash": r["content_hash"], "is_active": bool(r["is_active"]), "payload": pl}
+        out[r["record_key"]] = {"id": None, "content_hash": r["content_hash"], "is_active": bool(r["is_active"]), "payload": pl}
     return out
 
 
@@ -151,12 +153,27 @@ def upsert_domain_records(
             if old_v["is_active"] and old_k not in seen_keys:
                 removed_keys.append(old_k)
 
-    # Persist to Supabase (primary) and SQLite fallback
+    # Persist to Supabase (primary — matches exact public.data_records schema without record_key) and SQLite fallback
     if use_sb and to_write:
         try:
-            sb_req("POST", "data_records", to_write, {"Prefer": "resolution=merge-duplicates"})
+            sb_inserts = []
+            sb_updates = []
+            for row in to_write:
+                rk = row["record_key"]
+                prev = existing.get(rk)
+                sb_row = {k: v for k, v in row.items() if k != "record_key"}
+                if not prev:
+                    sb_inserts.append(sb_row)
+                elif prev.get("id") and (prev["content_hash"] != row["content_hash"] or not prev["is_active"]):
+                    sb_updates.append((prev["id"], sb_row))
+            if sb_inserts:
+                sb_req("POST", "data_records", sb_inserts)
+            for rid, sb_row in sb_updates[:40]:
+                sb_req("PATCH", f"data_records?id=eq.{rid}", sb_row)
             for rk in removed_keys:
-                sb_req("PATCH", f"data_records?record_key=eq.{urllib.parse.quote(rk)}", {"is_active": False, "last_fetched_at": now})
+                old_id = (existing.get(rk) or {}).get("id")
+                if old_id:
+                    sb_req("PATCH", f"data_records?id=eq.{old_id}", {"is_active": False, "last_fetched_at": now})
         except Exception:
             pass
 
