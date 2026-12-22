@@ -11,6 +11,7 @@ Zero external dependencies · Sub-200ms cold start · Zero security compromises:
 """
 
 import base64
+import concurrent.futures
 import email.utils
 import hashlib
 import hmac
@@ -1415,12 +1416,23 @@ def fetch_live_news(rng="month", impact="all", category="all", q=""):
     filtered_out = 0
     now_ts = time.time()
 
-    for sid, pub, stype, url in RSS_SOURCES:
+    def _fetch_one(src_tuple):
+        sid, pub, stype, url = src_tuple
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "UmmahWatch/1.0 (+https://ummah-watch.vercel.app)"})
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return sid, pub, stype, url, resp.read(), None
+        except Exception as exc:
+            return sid, pub, stype, url, None, str(exc)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+        fetched_feeds = list(pool.map(_fetch_one, RSS_SOURCES))
+
+    for sid, pub, stype, url, xml_bytes, err in fetched_feeds:
         cnt = 0
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "UmmahWatch/1.0 (+https://ummahwatch.org)"})
-            with urllib.request.urlopen(req, timeout=5) as resp:
-                xml_bytes = resp.read()
+            if err or not xml_bytes:
+                raise RuntimeError(err or "empty")
             root = ET.fromstring(xml_bytes)
             for item in root.findall(".//item")[:22]:
                 title = clean_html(item.findtext("title") or "")
@@ -1775,13 +1787,16 @@ def run_unified_sync(trigger_type="cron", send_emails=True) -> dict:
 
 # ================= VERCEL SERVERLESS HTTP HANDLER =================
 class handler(BaseHTTPRequestHandler):
-    def send_json(self, obj, status=200, extra_headers=None):
+    def send_json(self, obj, status=200, extra_headers=None, public_cache=None):
         raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Cache-Control", "private, no-store, no-cache, must-revalidate")
-        self.send_header("Pragma", "no-cache")
-        self.send_header("Vary", "Cookie")
+        if public_cache:
+            self.send_header("Cache-Control", public_cache)
+        else:
+            self.send_header("Cache-Control", "private, no-store, no-cache, must-revalidate")
+            self.send_header("Pragma", "no-cache")
+            self.send_header("Vary", "Cookie")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         if extra_headers:
@@ -2179,19 +2194,24 @@ class handler(BaseHTTPRequestHandler):
                         sync_engine.record_sync_audit("news_wire", "live_auto", "ok", st, "", t0, 0, USE_SUPABASE, sb_request, TMP_DB_PATH)
                 except Exception:
                     pass
-            self.send_json({"status": "ok", "meta": meta, "new_items": new_items, "count": len(articles), "articles": articles, "emails_dispatched": emails_sent})
+            self.send_json(
+                {"status": "ok", "meta": meta, "new_items": new_items, "count": len(articles), "articles": articles, "emails_dispatched": emails_sent},
+                200,
+                None,
+                None if qs.get("refresh", ["0"])[0] == "1" else "public, s-maxage=90, stale-while-revalidate=300",
+            )
             return
 
         if p == "/api/live/unhcr":
-            self.send_json(fetch_unhcr())
+            self.send_json(fetch_unhcr(), 200, None, "public, s-maxage=1800, stale-while-revalidate=43200")
             return
 
         if p == "/api/live/worldbank":
-            self.send_json(fetch_worldbank_live())
+            self.send_json(fetch_worldbank_live(), 200, None, "public, s-maxage=1800, stale-while-revalidate=43200")
             return
 
         if p == "/api/live/openalex":
-            self.send_json(fetch_openalex_live(2024))
+            self.send_json(fetch_openalex_live(2024), 200, None, "public, s-maxage=1800, stale-while-revalidate=43200")
             return
 
         if p == "/api/sync/status":
@@ -2279,6 +2299,14 @@ class handler(BaseHTTPRequestHandler):
             return
 
         if p == "/api/track/visit":
+            ip = extract_client_ip(self.headers)
+            now_t = time.time()
+            recent = [ts for ts in LOGIN_RATE_BUCKETS.get(f"v:{ip}", []) if now_t - ts < 60]
+            if len(recent) >= 25:
+                self.send_json({"status": "ok", "recorded": False, "reason": "rate_limited"})
+                return
+            recent.append(now_t)
+            LOGIN_RATE_BUCKETS[f"v:{ip}"] = recent
             body = self.read_json_body(16384) or {}
             res = record_site_visit(self.headers, body, self.current_user())
             self.send_json({"status": "ok", **res})
