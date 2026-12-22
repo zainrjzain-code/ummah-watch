@@ -635,6 +635,30 @@ def record_login_history(user: dict, provider: str, headers):
             "payload": entry,
         }]
         sync_engine.upsert_domain_records("login_history", rec, False, USE_SUPABASE, sb_request, TMP_DB_PATH)
+        # Also guarantee a server-side Visitor Inbox entry on EVERY sign-in (works even for multiple Gmails on 1 device!)
+        v_id = f"login_{int(time.time() * 1000)}_{secrets.token_hex(4)}"
+        visit_entry = {
+            "visit_id": v_id,
+            "country": country,
+            "city": city,
+            "ip": ip,
+            "device": device,
+            "browser": browser,
+            "referrer": f"{entry['provider'].upper()} Sign-In",
+            "path": "/",
+            "tab": "observatory",
+            "user_email": entry["email"],
+            "visited_at": now,
+        }
+        v_rec = [{
+            "source_id": "web",
+            "stable_id": v_id,
+            "source_name": f"{city}, {country}".strip(", "),
+            "source_url": "https://ummah-watch.vercel.app/",
+            "publication_date": now[:10],
+            "payload": visit_entry,
+        }]
+        sync_engine.upsert_domain_records("visitor_visit", v_rec, False, USE_SUPABASE, sb_request, TMP_DB_PATH)
     except Exception:
         pass
 
@@ -1900,6 +1924,14 @@ class handler(BaseHTTPRequestHandler):
                 if not row:
                     # Auto-backfill authenticated users into Supabase uw_users if missing
                     row = db_upsert_oauth_user(u["email"], u.get("name", ""))
+                # If this user has no login_history/IP yet, record their current session metadata automatically
+                try:
+                    existing_hist = db_list_login_history(50)
+                    em_l = (u["email"] or "").strip().lower()
+                    if not any((h.get("email") or "").strip().lower() == em_l and h.get("ip") for h in existing_hist):
+                        record_login_history(u, (row or {}).get("auth_provider") or "session", self.headers)
+                except Exception:
+                    pass
                 u["alert_pref"] = (row or {}).get("alert_pref", "all")
                 u["email_alerts_enabled"] = bool((row or {}).get("email_alerts_enabled", True))
                 # Sliding session refresh: reissue fresh 30-day cookie whenever < 25 days remain
