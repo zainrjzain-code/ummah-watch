@@ -469,16 +469,181 @@ def db_update_user_alerts(email_addr: str, alert_pref: str, email_enabled: bool)
     return True
 
 
-def minutes_since_last_news_email() -> float:
-    logs = sync_engine.get_recent_sync_logs(15, USE_SUPABASE, sb_request, TMP_DB_PATH)
+def minutes_since_last_source_log(source_id: str, require_emails: bool = True) -> float:
+    logs = sync_engine.get_recent_sync_logs(30, USE_SUPABASE, sb_request, TMP_DB_PATH)
     for row in logs:
-        if row.get("source_id") == "news_wire" and int(row.get("emails_sent") or 0) > 0:
+        if row.get("source_id") == source_id and (not require_emails or int(row.get("emails_sent") or 0) > 0):
             try:
                 dt = datetime.fromisoformat(str(row["finished_at"]).replace("Z", "+00:00"))
                 return (datetime.now(timezone.utc) - dt).total_seconds() / 60.0
             except Exception:
                 return 999.0
     return 999.0
+
+
+def minutes_since_last_news_email() -> float:
+    return minutes_since_last_source_log("news_wire", require_emails=True)
+
+
+def parse_ua_summary(ua: str):
+    s = (ua or "").lower()
+    if any(b in s for b in ("bot", "crawler", "spider", "headless", "curl/", "python-urllib", "vercel-cron", "uptime", "lighthouse", "slurp")):
+        return "Bot", "Bot", True
+    device = "Mobile" if any(m in s for m in ("iphone", "android", "mobile", "ipad", "ipod")) else "Desktop"
+    if "edg/" in s or "edge/" in s:
+        browser = "Edge"
+    elif "chrome/" in s and "safari/" in s:
+        browser = "Chrome"
+    elif "firefox/" in s:
+        browser = "Firefox"
+    elif "safari/" in s:
+        browser = "Safari"
+    else:
+        browser = "Other"
+    return device, browser, False
+
+
+def send_visitor_owner_alert(visit: dict, today_count: int):
+    if not (has_email_provider() and OWNER_ALERT_EMAIL):
+        return False
+    try:
+        loc = f"{visit.get('city', '')}, {visit.get('country', 'Unknown')}".strip(", ")
+        who = visit.get("user_email") or "Guest Visitor"
+        ref = visit.get("referrer") or "Direct"
+        dev = f"{visit.get('device', 'Desktop')} ({visit.get('browser', 'Browser')})"
+        subject = f"UMMAH WATCH — New Site Visitor ({loc}) · {today_count} Today"
+        text_body = (
+            f"Assalamu Alaikum Admin,\n\n"
+            f"Someone just visited UMMAH WATCH:\n"
+            f"Visitor: {who}\n"
+            f"Location: {loc}\n"
+            f"Device: {dev}\n"
+            f"Source: {ref}\n"
+            f"Page: {visit.get('path', '/')}\n"
+            f"Total Visits Today: {today_count}\n\n"
+            f"Open Live Visitor Inbox: https://ummah-watch.vercel.app/#admin\n"
+        )
+        html_body = f"""<!DOCTYPE html>
+<html lang="en"><body style="margin:0;padding:24px 12px;background:#08090B;color:#D8DAE0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;margin:0 auto;background:#0D0F14;border:1px solid #20242E;border-radius:4px;overflow:hidden;">
+    <tr><td style="padding:18px 24px;background:#08090B;border-bottom:1px solid #20242E;font-family:Georgia,serif;font-size:16px;font-weight:700;letter-spacing:0.12em;color:#F5F4F0;">&#10022; UMMAH WATCH <span style="font-family:'Courier New',monospace;font-size:10px;color:#C2A46B;letter-spacing:0.08em;float:right;">LIVE VISITOR</span></td></tr>
+    <tr><td style="padding:22px 24px;">
+      <h2 style="margin:0 0 10px;font-family:Georgia,serif;font-size:22px;color:#F5F4F0;">New Site Visit Detected</h2>
+      <div style="padding:14px 16px;background:#111318;border:1px solid #222630;border-radius:4px;font-size:13px;line-height:1.75;">
+        <div><strong style="color:#F5F4F0;">Visitor:</strong> <span style="color:#C2A46B;">{esc_html(who)}</span></div>
+        <div><strong style="color:#F5F4F0;">Location:</strong> {esc_html(loc)}</div>
+        <div><strong style="color:#F5F4F0;">Device:</strong> {esc_html(dev)}</div>
+        <div><strong style="color:#F5F4F0;">Source:</strong> {esc_html(ref)}</div>
+        <div><strong style="color:#F5F4F0;">Visits Today:</strong> {today_count}</div>
+      </div>
+      <div style="margin-top:18px;text-align:center;">
+        <a href="https://ummah-watch.vercel.app/#admin" style="display:inline-block;padding:10px 22px;background:#C2A46B;color:#08090B;font-size:12.5px;font-weight:700;text-decoration:none;border-radius:3px;">Open Visitor Inbox &amp; Export CSV &rarr;</a>
+      </div>
+    </td></tr>
+  </table>
+</body></html>"""
+        ok, _ = send_email_universal(OWNER_ALERT_EMAIL, subject, html_body, text_body)
+        return ok
+    except Exception:
+        return False
+
+
+def db_list_visitors(limit: int = 80):
+    rows = []
+    if USE_SUPABASE:
+        try:
+            raw = sb_request("GET", f"data_records?domain=eq.visitor_visit&select=stable_id,last_fetched_at,payload_json&order=last_fetched_at.desc&limit={limit}")
+            for r in raw:
+                pl = r.get("payload_json") or {}
+                if isinstance(pl, str):
+                    try:
+                        pl = json.loads(pl)
+                    except Exception:
+                        pl = {}
+                pl["visit_id"] = r.get("stable_id") or pl.get("visit_id", "")
+                pl["visited_at"] = pl.get("visited_at") or r.get("last_fetched_at") or ""
+                rows.append(pl)
+        except Exception:
+            rows = []
+    if not rows:
+        sync_engine.init_sync_tables(TMP_DB_PATH)
+        conn = sqlite3.connect(TMP_DB_PATH)
+        conn.row_factory = sqlite3.Row
+        raw = conn.execute("SELECT stable_id, last_fetched_at, payload_json FROM data_records WHERE domain = 'visitor_visit' ORDER BY last_fetched_at DESC LIMIT ?", (limit,)).fetchall()
+        conn.close()
+        for r in raw:
+            try:
+                pl = json.loads(r["payload_json"] or "{}")
+            except Exception:
+                pl = {}
+            pl["visit_id"] = r["stable_id"]
+            pl["visited_at"] = pl.get("visited_at") or r["last_fetched_at"]
+            rows.append(pl)
+    today_prefix = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    today_visits = sum(1 for v in rows if str(v.get("visited_at", "")).startswith(today_prefix))
+    mobile_cnt = sum(1 for v in rows if v.get("device") == "Mobile")
+    countries = {}
+    for v in rows:
+        c = v.get("country") or "Unknown"
+        countries[c] = countries.get(c, 0) + 1
+    top_countries = sorted(countries.items(), key=lambda x: -x[1])[:5]
+    metrics = {
+        "total_visits": len(rows),
+        "today_visits": today_visits,
+        "mobile_pct": round((mobile_cnt / len(rows)) * 100) if rows else 0,
+        "top_countries": [{"country": k, "count": v} for k, v in top_countries],
+    }
+    return rows, metrics
+
+
+def record_site_visit(headers, body: dict, user):
+    ua = headers.get("User-Agent", "")
+    device, browser, is_bot = parse_ua_summary(ua)
+    if is_bot:
+        return {"recorded": False, "reason": "bot"}
+    country = urllib.parse.unquote(headers.get("x-vercel-ip-country", "") or "Unknown")[:40]
+    city = urllib.parse.unquote(headers.get("x-vercel-ip-city", "") or "")[:60]
+    raw_ref = str((body or {}).get("referrer") or "").strip()[:240]
+    if not raw_ref or "ummah-watch.vercel.app" in raw_ref:
+        ref_label = "Direct"
+    else:
+        try:
+            ref_label = urllib.parse.urlparse(raw_ref).netloc or raw_ref[:80]
+        except Exception:
+            ref_label = raw_ref[:80]
+    tab = str((body or {}).get("tab") or "observatory")[:40]
+    path = str((body or {}).get("path") or "/")[:120]
+    vid = str((body or {}).get("visit_id") or secrets.token_hex(8))[:40]
+    user_email = (user or {}).get("email", "")
+    now = now_iso()
+    visit = {
+        "visit_id": vid,
+        "country": country,
+        "city": city,
+        "device": device,
+        "browser": browser,
+        "referrer": ref_label,
+        "path": path,
+        "tab": tab,
+        "user_email": user_email,
+        "visited_at": now,
+    }
+    rec = [{
+        "source_id": "web",
+        "stable_id": vid,
+        "source_name": f"{city}, {country}".strip(", "),
+        "source_url": f"https://ummah-watch.vercel.app{path if path.startswith('/') else '/'}",
+        "publication_date": now[:10],
+        "payload": visit,
+    }]
+    st = sync_engine.upsert_domain_records("visitor_visit", rec, False, USE_SUPABASE, sb_request, TMP_DB_PATH)
+    # Smart Owner Visit Email Alert (rate-limited: max 1 email every 30 min, skips owner's own visits)
+    is_owner = bool(user_email and hmac.compare_digest(user_email.lower(), ADMIN_EMAIL.lower()))
+    if st.get("inserted", 0) > 0 and not is_owner and minutes_since_last_source_log("visitor_alert", require_emails=True) >= 30.0:
+        _, vmetrics = db_list_visitors(100)
+        if send_visitor_owner_alert(visit, max(1, vmetrics.get("today_visits", 1))):
+            sync_engine.record_sync_audit("visitor_alert", "live_auto", "ok", {"fetched": 1, "inserted": 1, "updated": 0, "removed": 0}, "", now, 1, USE_SUPABASE, sb_request, TMP_DB_PATH)
+    return {"recorded": True, "visit_id": vid}
 
 
 def has_email_provider() -> bool:
@@ -1682,6 +1847,7 @@ class handler(BaseHTTPRequestHandler):
                 return
             users = db_list_users()
             subs = db_list_intake(60)
+            visitors, vmetrics = db_list_visitors(80)
             _, live_arts = fetch_live_news("month", "all", "all", "")
             self.send_json({
                 "status": "ok",
@@ -1692,10 +1858,44 @@ class handler(BaseHTTPRequestHandler):
                     "intake_total": len(subs),
                     "intake_pending": sum(1 for s in subs if s.get("status") == "PENDING_VERIFICATION"),
                     "intake_verified": sum(1 for s in subs if s.get("status") in ("VERIFIED", "APPROVED")),
+                    "visits_total": vmetrics["total_visits"],
+                    "visits_today": vmetrics["today_visits"],
                 },
+                "visitor_metrics": vmetrics,
+                "visitors": visitors,
                 "submissions": subs,
                 "users": users,
             })
+            return
+
+        if p == "/api/admin/visitors.csv":
+            if not self.require_admin():
+                return
+            visitors, _ = db_list_visitors(500)
+            lines = ["Time UTC,Country,City,Device,Browser,Source,User Email,Tab,Path"]
+            def csv_esc(val):
+                s = str(val or "").replace('"', '""')
+                return f'"{s}"'
+            for v in visitors:
+                lines.append(",".join([
+                    csv_esc(v.get("visited_at", "")),
+                    csv_esc(v.get("country", "")),
+                    csv_esc(v.get("city", "")),
+                    csv_esc(v.get("device", "")),
+                    csv_esc(v.get("browser", "")),
+                    csv_esc(v.get("referrer", "")),
+                    csv_esc(v.get("user_email") or "Guest"),
+                    csv_esc(v.get("tab", "")),
+                    csv_esc(v.get("path", "/")),
+                ]))
+            body = ("\n".join(lines) + "\n").encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/csv; charset=utf-8")
+            self.send_header("Content-Disposition", 'attachment; filename="ummah-watch-visitors.csv"')
+            self.send_header("Cache-Control", "private, no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
             return
 
         if p == "/api/intake/submissions":
@@ -1732,9 +1932,12 @@ class handler(BaseHTTPRequestHandler):
                     ]
                     st = sync_engine.upsert_domain_records("news", recs, False, USE_SUPABASE, sb_request, TMP_DB_PATH)
                     new_items = st.get("new_items", [])[:10]
-                    if has_email_provider() and st["inserted"] > 0 and (qs.get("refresh", ["0"])[0] == "1" or minutes_since_last_news_email() >= 30.0):
+                    # Strict 60-min anti-spam cooldown on live_auto emails (never bypassed by browser refresh=1)
+                    if has_email_provider() and st["inserted"] > 0 and minutes_since_last_news_email() >= 60.0:
                         emails_sent = dispatch_news_emails_for_articles(st["new_items"][:5], is_test=False)
                         sync_engine.record_sync_audit("news_wire", "live_auto", "ok", st, "", t0, emails_sent, USE_SUPABASE, sb_request, TMP_DB_PATH)
+                    elif st["inserted"] > 0:
+                        sync_engine.record_sync_audit("news_wire", "live_auto", "ok", st, "", t0, 0, USE_SUPABASE, sb_request, TMP_DB_PATH)
                 except Exception:
                     pass
             self.send_json({"status": "ok", "meta": meta, "new_items": new_items, "count": len(articles), "articles": articles, "emails_dispatched": emails_sent})
@@ -1753,12 +1956,18 @@ class handler(BaseHTTPRequestHandler):
             return
 
         if p == "/api/sync/status":
-            logs = sync_engine.get_recent_sync_logs(20, USE_SUPABASE, sb_request, TMP_DB_PATH)
+            logs = sync_engine.get_recent_sync_logs(25, USE_SUPABASE, sb_request, TMP_DB_PATH)
             last_ok = {
                 s: sync_engine.get_last_successful_sync(s, USE_SUPABASE, sb_request, TMP_DB_PATH)
                 for s in ("news_wire", "worldbank", "openalex", "unhcr")
             }
-            self.send_json({"status": "ok", "last_successful_sync": last_ok, "recent_runs": logs})
+            self.send_json({
+                "status": "ok",
+                "storage": "supabase" if USE_SUPABASE else "ephemeral_sqlite",
+                "cron_schedule_utc": "0 2 * * * (07:00 PKT daily)",
+                "last_successful_sync": last_ok,
+                "recent_runs": logs,
+            })
             return
 
         if p == "/api/sync/run":
@@ -1829,6 +2038,12 @@ class handler(BaseHTTPRequestHandler):
             self.send_json({"status": "ok", "user": user}, 201, [("Set-Cookie", self.make_cookie(tok))])
             return
 
+        if p == "/api/track/visit":
+            body = self.read_json_body(16384) or {}
+            res = record_site_visit(self.headers, body, self.current_user())
+            self.send_json({"status": "ok", **res})
+            return
+
         if p == "/api/auth/login":
             body = self.read_json_body(65536)
             if not body:
@@ -1854,10 +2069,10 @@ class handler(BaseHTTPRequestHandler):
                 self.send_json({"status": "error", "error": "Invalid email or password."}, 401)
                 return
             user = {
-                "id": row["id"],
+                "id": row.get("id"),
                 "email": row["email"],
-                "name": row["name"],
-                "role": row["role"],
+                "name": row.get("name") or row.get("full_name") or row["email"].split("@")[0],
+                "role": row.get("role", "user"),
                 "alert_pref": row.get("alert_pref", "all"),
                 "email_alerts_enabled": bool(row.get("email_alerts_enabled", True)),
             }
