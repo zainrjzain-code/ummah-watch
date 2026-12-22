@@ -7,9 +7,14 @@
   <title>UMMAH WATCH | Global Muslim World Observatory, Crises, Live News &amp; Data</title>
   <meta name="description" content="UMMAH WATCH is an independent multilingual global observatory tracking all 57 Muslim-majority nations and major Muslim communities with a 3D globe, humanitarian crises, live international news, World Bank economic data, OpenAlex research output, and verified relief matching." />
   <meta name="keywords" content="Ummah Watch, Muslim World Observatory, Muslim majority countries data, humanitarian crises tracker, Gaza Sudan Yemen Syria news, World Bank Muslim world GDP, OpenAlex Islamic research, Ummah Synergy, Prophetic action" />
-  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+  <meta name="author" content="UMMAH WATCH Global Observatory" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
   <meta name="theme-color" content="#08090B" />
   <link rel="canonical" href="https://ummah-watch.vercel.app/" />
+  <link rel="alternate" hreflang="en" href="https://ummah-watch.vercel.app/" />
+  <link rel="alternate" hreflang="ur" href="https://ummah-watch.vercel.app/" />
+  <link rel="alternate" hreflang="ar" href="https://ummah-watch.vercel.app/" />
+  <link rel="alternate" hreflang="x-default" href="https://ummah-watch.vercel.app/" />
   <link rel="manifest" href="/site.webmanifest" />
   <link rel="shortcut icon" href="/favicon.ico" />
   <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png" />
@@ -20,18 +25,25 @@
   <!-- Open Graph (WhatsApp, LinkedIn, Facebook, Discord, Slack) -->
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="UMMAH WATCH" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:locale:alternate" content="ur_PK" />
+  <meta property="og:locale:alternate" content="ar_SA" />
   <meta property="og:title" content="UMMAH WATCH — Global Muslim World Intelligence &amp; Research Observatory" />
   <meta property="og:description" content="Interactive 3D globe, verified humanitarian crises, live international news wire, World Bank &amp; OpenAlex data across 57 Muslim-majority nations and global communities." />
   <meta property="og:url" content="https://ummah-watch.vercel.app/" />
   <meta property="og:image" content="https://ummah-watch.vercel.app/assets/hero-backdrop.jpg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="UMMAH WATCH Global Muslim World Observatory 3D Globe and Live Data Dashboard" />
 
   <!-- Twitter / X Card -->
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="UMMAH WATCH — Global Muslim World Observatory" />
   <meta name="twitter:description" content="3D Globe, verified humanitarian crises, live news, World Bank &amp; OpenAlex research data in English, Roman Urdu, Urdu &amp; Arabic." />
   <meta name="twitter:image" content="https://ummah-watch.vercel.app/assets/hero-backdrop.jpg" />
+  <meta name="twitter:image:alt" content="UMMAH WATCH Global Observatory Interface" />
 
-  <!-- Structured Data (Schema.org JSON-LD for Google Rich Search) -->
+  <!-- Structured Data (Schema.org JSON-LD for Google Rich Search & Dataset Search) -->
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -39,15 +51,25 @@
       {
         "@type": "WebSite",
         "name": "UMMAH WATCH",
-        "alternateName": "Ummah Watch Global Observatory",
+        "alternateName": ["Ummah Watch", "Ummah Watch Global Observatory"],
         "url": "https://ummah-watch.vercel.app/",
-        "inLanguage": ["en", "ur", "ar"]
+        "inLanguage": ["en", "ur", "ar"],
+        "potentialAction": {
+          "@type": "SearchAction",
+          "target": "https://ummah-watch.vercel.app/?q={search_term_string}",
+          "query-input": "required name=search_term_string"
+        }
       },
       {
         "@type": "Organization",
         "name": "UMMAH WATCH",
         "url": "https://ummah-watch.vercel.app/",
-        "logo": "https://ummah-watch.vercel.app/assets/email-logo.png",
+        "logo": {
+          "@type": "ImageObject",
+          "url": "https://ummah-watch.vercel.app/favicon-192x192.png",
+          "width": 192,
+          "height": 192
+        },
         "sameAs": ["https://github.com/zainrjzain-code/ummah-watch"]
       },
       {
@@ -58,6 +80,44 @@
         "operatingSystem": "Web",
         "isAccessibleForFree": true,
         "description": "Multilingual global intelligence, humanitarian crises, live news, World Bank & OpenAlex research observatory for 57 Muslim-majority nations and global Muslim communities."
+      },
+      {
+        "@type": "Dataset",
+        "name": "UMMAH WATCH 57 Muslim-Majority Nations Live Economic, Humanitarian & Research Dataset",
+        "description": "Continuously synchronized dataset combining World Bank GDP & population indicators, UNHCR refugee & displacement statistics, OpenAlex peer-reviewed scientific output, and verified international news feeds.",
+        "url": "https://ummah-watch.vercel.app/",
+        "isAccessibleForFree": true,
+        "creator": { "@type": "Organization", "name": "UMMAH WATCH" },
+        "temporalCoverage": "2024/2026"
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "What is UMMAH WATCH?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "UMMAH WATCH is a free, independent multilingual global observatory tracking all 57 Muslim-majority nations and major Muslim communities with a 3D globe, live verified international news, humanitarian crises, World Bank economic indicators, UNHCR displacement figures, and OpenAlex scientific research."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Which languages does UMMAH WATCH support?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "UMMAH WATCH supports English, Roman Urdu, Urdu (RTL), and Arabic (RTL) with automatic live data synchronization."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Where does UMMAH WATCH get its live data?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "All live metrics and headlines are synchronized directly from official public APIs and verified international wires including World Bank, UNHCR, OpenAlex, BBC World, The Guardian, and France 24."
+            }
+          }
+        ]
       }
     ]
   }
@@ -1314,6 +1374,55 @@
     }
     .adm-cond-grid { display: grid; grid-template-columns: 1fr 0.7fr 1.2fr 0.8fr; gap: 8px; align-items: center; }
     @media (max-width: 820px) { .adm-cond-grid { grid-template-columns: 1fr 1fr; } }
+
+    /* ================= PROFESSIONAL EDITORIAL SHADOWS, SKELETON SHIMMER & SMOOTH ANIMATIONS ================= */
+    @keyframes uw-shimmer {
+      0% { background-position: -200% 0; }
+      100% { background-position: 200% 0; }
+    }
+    @keyframes uw-fade-up {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .uw-skeleton {
+      background: linear-gradient(90deg, rgba(255,255,255,0.03) 25%, rgba(255,255,255,0.085) 50%, rgba(255,255,255,0.03) 75%);
+      background-size: 200% 100%;
+      animation: uw-shimmer 1.45s ease-in-out infinite;
+      border-radius: 3px;
+    }
+    .uw-skel-card {
+      padding: 18px 20px; background: var(--carbon); border: 1px solid var(--hairline);
+      border-radius: 3px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+      display: grid; gap: 10px;
+    }
+    .tab-view.active {
+      animation: uw-fade-up 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    .cp-card, .con-kpi-card, .kpi-cell, .macro-card, .desk-mode-card, .chart-card, .sup-form-panel {
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+      transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease, border-color 180ms ease;
+    }
+    .con-kpi-card:hover, .macro-card:hover, .desk-mode-card:hover, .kpi-cell:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(214, 188, 136, 0.14);
+    }
+    .rail-btn, .view-seg-btn, .pill, .btn {
+      transition: transform 160ms ease, box-shadow 180ms ease, background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+    }
+    .rail-btn.active, .view-seg-btn.active, .pill.active {
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(214, 188, 136, 0.18);
+    }
+    .btn:active, .pill:active { transform: scale(0.98); }
+    .news-row, .crisis-item, .issue-vrow {
+      transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms ease, box-shadow 180ms ease, border-color 160ms ease;
+    }
+    .news-row:hover, .crisis-item:hover, .issue-vrow:hover {
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .uw-skeleton, .tab-view.active { animation: none !important; }
+      *, *::before, *::after { transition-duration: 0.01ms !important; }
+    }
   </style>
 </head>
 <body>
@@ -1867,7 +1976,11 @@
 
           <div class="split-workspace">
             <div id="news-list" class="list-shell">
-              <div style="padding:36px;text-align:center;color:var(--silver);">Loading live verified international news streams...</div>
+              <div style="display:grid;gap:12px;padding:16px;">
+                <div class="uw-skel-card"><div class="uw-skeleton" style="height:10px;width:36%;"></div><div class="uw-skeleton" style="height:20px;width:82%;"></div><div class="uw-skeleton" style="height:12px;width:94%;"></div></div>
+                <div class="uw-skel-card"><div class="uw-skeleton" style="height:10px;width:28%;"></div><div class="uw-skeleton" style="height:20px;width:76%;"></div><div class="uw-skeleton" style="height:12px;width:88%;"></div></div>
+                <div class="uw-skel-card"><div class="uw-skeleton" style="height:10px;width:32%;"></div><div class="uw-skeleton" style="height:20px;width:80%;"></div><div class="uw-skeleton" style="height:12px;width:90%;"></div></div>
+              </div>
             </div>
             <aside id="news-hover-panel" class="hover-preview-sticky" aria-label="News visual preview and impact analysis"></aside>
           </div>
@@ -5005,7 +5118,16 @@
       const stage = document.getElementById('admin-stage');
       if (!stage) return;
       const t = T();
-      stage.innerHTML = `<div class="cp-card" style="text-align:center;color:var(--silver);font-size:13px;">Checking authorization...</div>`;
+      stage.innerHTML = `
+        <div class="admin-kpi-grid">
+          ${[1,2,3,4,5].map(() => `<div class="uw-skel-card"><div class="uw-skeleton" style="height:10px;width:55%;"></div><div class="uw-skeleton" style="height:26px;width:42%;"></div></div>`).join('')}
+        </div>
+        <div class="uw-skel-card" style="margin-top:12px;">
+          <div class="uw-skeleton" style="height:18px;width:32%;"></div>
+          <div class="uw-skeleton" style="height:12px;width:65%;"></div>
+          <div class="uw-skeleton" style="height:44px;width:100%;"></div>
+          <div class="uw-skeleton" style="height:44px;width:100%;"></div>
+        </div>`;
       try {
         const res = await fetch('/api/admin/overview', { credentials: 'same-origin', cache: 'no-store' });
         if (res.status === 401 || res.status === 403) {
@@ -5032,6 +5154,7 @@
         const subs = data.submissions || [];
         const users = data.users || [];
         const visitors = data.visitors || [];
+        const loginHist = data.login_history || [];
         const vm = data.visitor_metrics || {};
 
         stage.innerHTML = `
@@ -5159,6 +5282,34 @@
               <button class="btn btn-sm btn-outline" onclick="adminUpdateCountryCondition(true)">Reset to Auto</button>
             </div>
             <div id="adm-cond-msg" class="mono" style="font-size:10px;color:var(--silver);"></div>
+          </div>
+
+          <!-- Permanent Sign-In & Login History -->
+          <div class="cp-card" style="display:grid;gap:10px;">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+              <div>
+                <h2 class="display" style="margin:0;font-size:20px;color:var(--white);">Sign-In &amp; Login History (${loginHist.length})</h2>
+                <span class="mono" style="font-size:9.5px;color:var(--silver);">Permanent Supabase audit log of every Google &amp; Email login</span>
+              </div>
+              <a class="btn btn-sm btn-outline" href="/api/admin/logins.csv" download="ummah-watch-login-history.csv">Export Logins CSV</a>
+            </div>
+            ${!loginHist.length ? `<div style="padding:14px;text-align:center;color:var(--silver);font-size:12.5px;">Every new Google &amp; Email sign-in will appear here permanently.</div>` : `
+              <div class="table-scroll-wrap" style="margin-top:0;">
+                <table class="data-matrix" style="min-width:640px;">
+                  <thead><tr><th>Time</th><th>Email</th><th>Method</th><th>Location</th><th>Device</th><th>Role</th></tr></thead>
+                  <tbody>
+                    ${loginHist.slice(0, 35).map(h => `
+                      <tr>
+                        <td class="mono ltr" style="color:var(--silver);">${h.logged_in_at ? new Date(h.logged_in_at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : '-'}</td>
+                        <td class="mono ltr" style="color:var(--white);">${escHtml(h.email || '-')}</td>
+                        <td class="mono ltr" style="font-size:10px;color:var(--gold-bright);">${escHtml((h.provider || 'email').toUpperCase())}</td>
+                        <td style="color:var(--alabaster);">${escHtml([h.city, h.country].filter(Boolean).join(', ') || 'Unknown')}</td>
+                        <td class="mono ltr" style="font-size:10px;color:var(--silver);">${escHtml(h.device || 'Desktop')} &middot; ${escHtml(h.browser || '')}</td>
+                        <td><span class="auth-role-badge ${h.role === 'admin' ? 'auth-role-admin' : 'auth-role-member'}">${escHtml(h.role || 'user')}</span></td>
+                      </tr>`).join('')}
+                  </tbody>
+                </table>
+              </div>`}
           </div>
 
           <!-- Registered Users Directory -->
@@ -5575,10 +5726,11 @@
 
     function trackSiteVisit() {
       try {
-        let vid = sessionStorage.getItem('uw_visit_id');
-        if (vid) return;
-        vid = 'v_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
-        sessionStorage.setItem('uw_visit_id', vid);
+        const whoKey = (currentUser && currentUser.email) ? String(currentUser.email).toLowerCase() : 'guest';
+        const sk = 'uw_visit_for_' + whoKey;
+        if (sessionStorage.getItem(sk)) return;
+        const vid = 'v_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+        sessionStorage.setItem(sk, vid);
         fetch('/api/track/visit', {
           method: 'POST',
           credentials: 'same-origin',
@@ -5868,7 +6020,8 @@
         setTimeout(() => openAuthModal('login', 'Google sign-in could not be completed. Please try again or sign in with email.'), 120);
       }
       await handleOAuthReturn();
-      loadCurrentUser();
+      await loadCurrentUser();
+      setTimeout(() => trackSiteVisit(), 600);
       renderNotificationBell();
       renderGlobeInspector('PSE');
       renderWatchlist();
@@ -5910,7 +6063,7 @@
       // Full auto-refresh across ALL 9 tabs
       setInterval(() => { loadLiveNews(true, true); loadLiveConditions(); }, 2 * 60 * 1000);
       setInterval(() => { refreshMacroTabs(true); }, 10 * 60 * 1000);
-      setInterval(() => { pollAdminUpdates(); }, 90 * 1000);
+      setInterval(() => { pollAdminUpdates(); }, 30 * 1000);
       document.addEventListener('visibilitychange', () => {
         if (!document.hidden) {
           loadLiveNews(true, true);
