@@ -1428,39 +1428,74 @@
       box-shadow: 0 12px 28px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(214, 188, 136, 0.18);
     }
 
+    /* Native App-Like Mobile Bottom Navigation Bar (hidden on laptop/desktop) */
+    .mobile-bottom-nav { display: none; }
+
     /* ================= CLEAN APP-LIKE MOBILE EDITION (<= 640px: ZERO CLUTTER, CRISP DEPTH) ================= */
     @media (max-width: 640px) {
       /* Remove verbose desktop-only text & telemetry clutter on mobile */
       .obs-kicker, .obs-legend, .source-health-strip, .scope-pill-bar, .kpi-sub,
-      .desk-head p, .desk-sub, .macro-deck-head p, .cp-kicker, .hint-desktop {
+      .desk-head p, .desk-sub, .macro-deck-head p, .cp-kicker, .hint-desktop,
+      .macro-card p, .news-row p, .crisis-item p, .impact-box, .desk-mode-card p,
+      .cp-subtitle, .top-bar-left {
         display: none !important;
       }
+      /* Fixed Native App Bottom Navigation Bar */
+      .mobile-bottom-nav {
+        display: grid !important;
+        grid-template-columns: repeat(5, 1fr);
+        position: fixed; left: 0; right: 0; bottom: 0; z-index: 85;
+        height: 62px; padding: 6px 4px env(safe-area-inset-bottom, 6px);
+        background: rgba(11, 13, 19, 0.94);
+        backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+        border-top: 1px solid rgba(255, 255, 255, 0.12);
+        box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.88);
+      }
+      .mobile-bnav-btn {
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+        background: none; border: 0; color: var(--silver); font-family: var(--font-sans);
+        font-size: 10px; font-weight: 500; cursor: pointer; position: relative; padding: 4px 2px;
+      }
+      .mobile-bnav-btn svg { width: 18px; height: 18px; stroke-width: 1.8; }
+      .mobile-bnav-btn.active { color: var(--gold-bright); font-weight: 600; }
+      .mobile-bnav-btn.active::before {
+        content: ""; position: absolute; top: -6px; left: 24%; right: 24%; height: 2px;
+        background: var(--gold-bright); border-radius: 2px;
+        box-shadow: 0 0 10px rgba(214, 188, 136, 0.7);
+      }
+      .main-stage { padding-bottom: 76px !important; }
+      #alert-toast { bottom: 72px !important; }
       /* Crisp compact mobile titles & single-row swipeable filter pills */
       .obs-title, .desk-head h1, .desk-title {
-        font-size: 22px !important; line-height: 1.2 !important; margin: 0 !important;
+        font-size: 21px !important; line-height: 1.2 !important; margin: 0 !important;
       }
-      .obs-header { padding: 12px 14px 4px !important; gap: 8px !important; }
+      .obs-header { padding: 10px 14px 4px !important; gap: 8px !important; }
       .filter-pills {
         flex-wrap: nowrap !important; overflow-x: auto !important; -webkit-overflow-scrolling: touch;
         padding-bottom: 4px; gap: 6px !important; scrollbar-width: none;
       }
       .filter-pills::-webkit-scrollbar { display: none; }
-      .filter-pills .pill { flex-shrink: 0; white-space: nowrap; padding: 6px 11px !important; font-size: 11px !important; }
-      .obs-footer-hud { padding: 4px 14px 10px !important; justify-content: center !important; }
-      .globe-theater { min-height: 360px !important; }
+      .filter-pills .pill { flex-shrink: 0; white-space: nowrap; padding: 5px 10px !important; font-size: 11px !important; }
+      .obs-footer-hud { padding: 4px 14px 8px !important; justify-content: center !important; }
+      .globe-theater { min-height: 330px !important; }
+      /* Compact 2-col app-style Macro Dashboard & 3-col News Mode Strip */
+      .macro-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px !important; }
+      .macro-card { padding: 12px !important; gap: 4px !important; }
+      .macro-val { font-size: 22px !important; }
+      .macro-label { font-size: 10px !important; }
+      .desk-mode-strip { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 8px !important; }
+      .desk-mode-card { padding: 10px 8px !important; text-align: center; }
       /* Clean app-like card spacing & unmistakable mobile shadows */
-      .cp-card, .con-kpi-card, .kpi-cell, .macro-card, .desk-mode-card {
-        border-radius: 8px !important;
-        padding: 14px !important;
-        box-shadow: 0 12px 28px -4px rgba(0, 0, 0, 0.92), 0 0 0 1px rgba(255, 255, 255, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
+      .cp-card, .con-kpi-card, .kpi-cell, .macro-card, .desk-mode-card, .list-shell {
+        border-radius: 10px !important;
+        box-shadow: 0 12px 28px -4px rgba(0, 0, 0, 0.92), 0 0 0 1px rgba(255, 255, 255, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.13) !important;
       }
-      .macro-grid { gap: 10px !important; }
-      .macro-card p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 12px !important; }
-      .news-row p, .crisis-item p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-      .impact-box { font-size: 11.5px !important; padding: 7px 10px !important; }
-      .desk-view { padding: 14px 12px 56px !important; }
-      .top-bar { padding: 6px 12px !important; }
-      .live-chip { font-size: 9.5px !important; }
+      .news-row { padding: 12px !important; gap: 10px !important; }
+      .news-thumb { height: 145px !important; border-radius: 6px !important; }
+      .news-row h3 { font-size: 16.5px !important; line-height: 1.28 !important; }
+      .desk-view { padding: 12px 12px 32px !important; }
+      .top-bar { padding: 6px 12px !important; justify-content: flex-end !important; }
+      .top-bar-right { width: 100%; justify-content: space-between; }
       #notif-bell-lbl { display: none !important; }
     }
     @media (prefers-reduced-motion: reduce) {
@@ -2484,6 +2519,30 @@
     <div id="toast-meta" class="mono" style="margin-top:5px;font-size:10px;color:var(--gold-bright);"></div>
   </div>
 
+  <!-- Native App-Like Mobile Bottom Navigation Bar (visible <= 640px only) -->
+  <nav class="mobile-bottom-nav" aria-label="Mobile quick navigation">
+    <button id="mbnav-globe" class="mobile-bnav-btn active" onclick="switchTab('globe')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+      <span>Globe</span>
+    </button>
+    <button id="mbnav-crises" class="mobile-bnav-btn" onclick="switchTab('crises')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+      <span>Crises</span>
+    </button>
+    <button id="mbnav-news" class="mobile-bnav-btn" onclick="switchTab('news')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8V6Z"/></svg>
+      <span>News</span>
+    </button>
+    <button id="mbnav-countries" class="mobile-bnav-btn" onclick="switchTab('countries')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/></svg>
+      <span>Nations</span>
+    </button>
+    <button id="mbnav-more" class="mobile-bnav-btn" onclick="toggleMobileRail(true)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      <span>Menu</span>
+    </button>
+  </nav>
+
   <style>
     @media (max-width: 820px) { #data-ranking-bars { grid-template-columns: 1fr !important; } }
   </style>
@@ -2600,6 +2659,10 @@
       });
       const activeBtn = document.getElementById(`rtab-${tabId}`);
       if (activeBtn) activeBtn.classList.add(tabId === 'crises' ? 'active-crisis' : 'active');
+      document.querySelectorAll('.mobile-bnav-btn').forEach(b => b.classList.remove('active'));
+      const mbBtn = document.getElementById(`mbnav-${tabId}`) || document.getElementById('mbnav-more');
+      if (mbBtn) mbBtn.classList.add('active');
+      if (window.innerWidth <= 640) window.scrollTo({ top: 0, behavior: 'smooth' });
 
       document.getElementById('view-globe').classList.toggle('hidden', tabId !== 'globe');
       document.getElementById('view-crises').classList.toggle('hidden', tabId !== 'crises');
