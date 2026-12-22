@@ -596,6 +596,13 @@ def db_list_visitors(limit: int = 80):
     return rows, metrics
 
 
+def extract_client_ip(headers) -> str:
+    xff = (headers.get("x-forwarded-for") or headers.get("X-Forwarded-For") or "").strip()
+    if xff:
+        return xff.split(",")[0].strip()[:45]
+    return (headers.get("x-real-ip") or headers.get("X-Real-IP") or "Unknown").strip()[:45]
+
+
 def record_login_history(user: dict, provider: str, headers):
     """Permanently record every Google & Email sign-in in Supabase data_records (domain='login_history')."""
     try:
@@ -603,6 +610,7 @@ def record_login_history(user: dict, provider: str, headers):
         device, browser, _ = parse_ua_summary(ua)
         country = urllib.parse.unquote(headers.get("x-vercel-ip-country", "") or "Unknown")[:40]
         city = urllib.parse.unquote(headers.get("x-vercel-ip-city", "") or "")[:60]
+        ip = extract_client_ip(headers)
         now = now_iso()
         ev_id = f"lg_{int(time.time() * 1000)}_{secrets.token_hex(4)}"
         entry = {
@@ -613,6 +621,7 @@ def record_login_history(user: dict, provider: str, headers):
             "provider": (provider or "email").lower(),
             "country": country,
             "city": city,
+            "ip": ip,
             "device": device,
             "browser": browser,
             "logged_in_at": now,
@@ -671,6 +680,7 @@ def record_site_visit(headers, body: dict, user):
         return {"recorded": False, "reason": "bot"}
     country = urllib.parse.unquote(headers.get("x-vercel-ip-country", "") or "Unknown")[:40]
     city = urllib.parse.unquote(headers.get("x-vercel-ip-city", "") or "")[:60]
+    ip = extract_client_ip(headers)
     raw_ref = str((body or {}).get("referrer") or "").strip()[:240]
     if not raw_ref or "ummah-watch.vercel.app" in raw_ref:
         ref_label = "Direct"
@@ -688,6 +698,7 @@ def record_site_visit(headers, body: dict, user):
         "visit_id": vid,
         "country": country,
         "city": city,
+        "ip": ip,
         "device": device,
         "browser": browser,
         "referrer": ref_label,
@@ -1916,15 +1927,46 @@ class handler(BaseHTTPRequestHandler):
                 return
             users = db_list_users()
             subs = db_list_intake(60)
-            visitors, vmetrics = db_list_visitors(80)
-            login_hist = db_list_login_history(100)
+            visitors, vmetrics = db_list_visitors(100)
+            login_hist = db_list_login_history(120)
+            # Enrich each registered user with latest Location, IP, Device, Login Count & Security Status
+            by_email_login = {}
+            login_counts = {}
+            for h in login_hist:
+                em = (h.get("email") or "").strip().lower()
+                if not em:
+                    continue
+                login_counts[em] = login_counts.get(em, 0) + 1
+                if em not in by_email_login:
+                    by_email_login[em] = h
+            by_email_visit = {}
+            for v in visitors:
+                em = (v.get("user_email") or "").strip().lower()
+                if em and em not in by_email_visit:
+                    by_email_visit[em] = v
+            enriched_users = []
+            for u in users:
+                em = (u.get("email") or "").strip().lower()
+                lg = by_email_login.get(em) or {}
+                vs = by_email_visit.get(em) or {}
+                u_copy = dict(u)
+                u_copy["country"] = lg.get("country") or vs.get("country") or "—"
+                u_copy["city"] = lg.get("city") or vs.get("city") or ""
+                u_copy["last_ip"] = lg.get("ip") or vs.get("ip") or "—"
+                dev = lg.get("device") or vs.get("device") or ""
+                brw = lg.get("browser") or vs.get("browser") or ""
+                u_copy["last_device"] = f"{dev} · {brw}".strip(" ·") if (dev or brw) else "—"
+                u_copy["last_login_at"] = lg.get("logged_in_at") or vs.get("visited_at") or u.get("created_at") or ""
+                u_copy["login_count"] = login_counts.get(em, 1 if vs else 0)
+                u_copy["security_status"] = "Google OAuth Verified" if u.get("auth_provider") == "google" else "PBKDF2-SHA256 Encrypted"
+                enriched_users.append(u_copy)
             _, live_arts = fetch_live_news("month", "all", "all", "")
             self.send_json({
                 "status": "ok",
                 "storage": "supabase" if USE_SUPABASE else "ephemeral_sqlite",
                 "metrics": {
                     "news_articles": len(live_arts),
-                    "users_total": len(users),
+                    "users_total": len(enriched_users),
                     "intake_total": len(subs),
                     "intake_pending": sum(1 for s in subs if s.get("status") == "PENDING_VERIFICATION"),
                     "intake_verified": sum(1 for s in subs if s.get("status") in ("VERIFIED", "APPROVED")),
@@ -1936,15 +1978,61 @@ class handler(BaseHTTPRequestHandler):
                 "visitors": visitors,
                 "login_history": login_hist,
                 "submissions": subs,
-                "users": users,
+                "users": enriched_users,
             })
+            return
+
+        if p == "/api/admin/users.csv":
+            if not self.require_admin():
+                return
+            users = db_list_users()
+            visitors, _ = db_list_visitors(200)
+            login_hist = db_list_login_history(200)
+            by_em = {}
+            for h in login_hist:
+                em = (h.get("email") or "").strip().lower()
+                if em and em not in by_em:
+                    by_em[em] = h
+            for v in visitors:
+                em = (v.get("user_email") or "").strip().lower()
+                if em and em not in by_em:
+                    by_em[em] = v
+            lines = ["Name,Email,Role,Provider,Security,Country,City,Last IP,Device,Alerts Enabled,Alert Filter,Joined UTC"]
+            def csv_esc(val):
+                s = str(val or "").replace('"', '""')
+                return f'"{s}"'
+            for u in users:
+                em = (u.get("email") or "").strip().lower()
+                meta_u = by_em.get(em) or {}
+                lines.append(",".join([
+                    csv_esc(u.get("name", "")),
+                    csv_esc(em),
+                    csv_esc(u.get("role", "")),
+                    csv_esc(u.get("auth_provider", "")),
+                    csv_esc("Google OAuth" if u.get("auth_provider") == "google" else "PBKDF2 Encrypted"),
+                    csv_esc(meta_u.get("country", "")),
+                    csv_esc(meta_u.get("city", "")),
+                    csv_esc(meta_u.get("ip", "")),
+                    csv_esc(f"{meta_u.get('device','')} {meta_u.get('browser','')}".strip()),
+                    csv_esc("ON" if u.get("email_alerts_enabled") else "OFF"),
+                    csv_esc(u.get("alert_pref", "all")),
+                    csv_esc(u.get("created_at", "")),
+                ]))
+            body = ("\n".join(lines) + "\n").encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/csv; charset=utf-8")
+            self.send_header("Content-Disposition", 'attachment; filename="ummah-watch-users.csv"')
+            self.send_header("Cache-Control", "private, no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
             return
 
         if p == "/api/admin/logins.csv":
             if not self.require_admin():
                 return
             hist = db_list_login_history(500)
-            lines = ["Time UTC,Email,Name,Role,Provider,Country,City,Device,Browser"]
+            lines = ["Time UTC,Email,Name,Role,Provider,Country,City,IP,Device,Browser"]
             def csv_esc(val):
                 s = str(val or "").replace('"', '""')
                 return f'"{s}"'
@@ -1957,6 +2045,7 @@ class handler(BaseHTTPRequestHandler):
                     csv_esc(h.get("provider", "")),
                     csv_esc(h.get("country", "")),
                     csv_esc(h.get("city", "")),
+                    csv_esc(h.get("ip", "")),
                     csv_esc(h.get("device", "")),
                     csv_esc(h.get("browser", "")),
                 ]))
