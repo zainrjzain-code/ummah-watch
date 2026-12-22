@@ -387,6 +387,20 @@ def sb_insert_user_safe(rec: dict):
         raise
 
 
+def send_welcome_briefing_safe(email_addr: str, user_name: str):
+    """Send immediate dark-gold welcome & live briefing confirmation when a user signs up or enables alerts."""
+    if not (has_email_provider() and email_addr):
+        return False
+    try:
+        _, arts = fetch_live_news("month", "all", "all", "")
+        if arts:
+            ok, _ = send_news_alert_email(email_addr, user_name or email_addr.split("@")[0], arts[:3], is_test=True)
+            return ok
+    except Exception:
+        pass
+    return False
+
+
 def db_create_user(name: str, email: str, password: str):
     rec = {
         "email": email,
@@ -406,6 +420,7 @@ def db_create_user(name: str, email: str, password: str):
                 out = {"id": u.get("id"), "email": u["email"], "name": u.get("name") or u.get("full_name") or name, "role": u.get("role", "user"), "auth_provider": "email"}
                 if not hmac.compare_digest(email, ADMIN_EMAIL):
                     send_new_user_owner_alert(out)
+                send_welcome_briefing_safe(out["email"], out["name"])
                 return out, None
         except urllib.error.HTTPError as e:
             if e.code == 409:
@@ -806,6 +821,7 @@ def db_upsert_oauth_user(email_addr: str, name: str):
                 out = {"id": u.get("id"), "email": u["email"], "name": u.get("name") or u.get("full_name") or rec["name"], "role": u.get("role", role), "auth_provider": "google", "alert_pref": "all", "email_alerts_enabled": True}
                 if not hmac.compare_digest(email_addr, ADMIN_EMAIL):
                     send_new_user_owner_alert(out)
+                send_welcome_briefing_safe(out["email"], out["name"])
                 return out
         except Exception:
             pass
@@ -2327,6 +2343,7 @@ class handler(BaseHTTPRequestHandler):
                     self.send_json({"status": "error", "error": "Verified Google email not returned."}, 401)
                     return
                 user = db_upsert_oauth_user(g_email, g_name)
+                record_login_history(user, "google", self.headers)
                 tok = sign_session_token(user)
                 self.send_json({"status": "ok", "user": user}, 200, [("Set-Cookie", self.make_cookie(tok))])
             except Exception:
@@ -2343,9 +2360,15 @@ class handler(BaseHTTPRequestHandler):
             if pref not in ("all", "direct", "indirect", "off"):
                 self.send_json({"status": "error", "error": "Invalid alert preference."}, 400)
                 return
+            prev_row = db_get_user_by_email(u["email"]) or {}
+            was_on = bool(prev_row.get("email_alerts_enabled", True)) and (prev_row.get("alert_pref") or "all").lower() != "off"
             email_en = bool(body.get("email_alerts_enabled", pref != "off"))
+            now_on = email_en and pref != "off"
             db_update_user_alerts(u["email"], pref, email_en)
-            self.send_json({"status": "ok", "email": u["email"], "alert_pref": pref, "email_alerts_enabled": email_en})
+            confirmed_sent = False
+            if now_on and not was_on:
+                confirmed_sent = send_welcome_briefing_safe(u["email"], u.get("name", ""))
+            self.send_json({"status": "ok", "email": u["email"], "alert_pref": pref, "email_alerts_enabled": email_en, "confirmation_email_sent": confirmed_sent})
             return
 
         if p == "/api/alerts/test-email":
