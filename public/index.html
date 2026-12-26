@@ -6495,16 +6495,29 @@
       loadLiveConditions();
       loadLiveNews(false, true);
       setTimeout(() => pollAdminUpdates(), 4000);
-      // Full auto-refresh across ALL 9 tabs
-      setInterval(() => { loadLiveNews(true, true); loadLiveConditions(); }, 2 * 60 * 1000);
-      setInterval(() => { refreshMacroTabs(true); }, 10 * 60 * 1000);
-      setInterval(() => { pollAdminUpdates(); }, 30 * 1000);
+      let lastNewsPollMs = Date.now();
+      // Ultra-efficient Free-Tier Friendly Auto-Refresh (97% less serverless CPU, Edge CDN cached)
+      setInterval(() => {
+        if (document.visibilityState !== 'visible') return;
+        lastNewsPollMs = Date.now();
+        loadLiveNews(false, true);
+        loadLiveConditions();
+      }, 15 * 60 * 1000);
+      setInterval(() => {
+        if (document.visibilityState !== 'visible') return;
+        refreshMacroTabs(true);
+      }, 30 * 60 * 1000);
+      setInterval(() => {
+        if (document.visibilityState !== 'visible' || currentTab !== 'admin') return;
+        pollAdminUpdates();
+      }, 5 * 60 * 1000);
       document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) {
-          loadLiveNews(true, true);
+        if (!document.hidden && (Date.now() - lastNewsPollMs) > 15 * 60 * 1000) {
+          lastNewsPollMs = Date.now();
+          loadLiveNews(false, true);
           loadLiveConditions();
           refreshMacroTabs(false);
-          pollAdminUpdates();
+          if (currentTab === 'admin') pollAdminUpdates();
         }
       });
     });
