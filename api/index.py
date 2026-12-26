@@ -2048,12 +2048,25 @@ class handler(BaseHTTPRequestHandler):
                 u_copy["login_count"] = login_counts.get(em, 1 if vs else 0)
                 u_copy["security_status"] = "Google OAuth Verified" if u.get("auth_provider") == "google" else "PBKDF2-SHA256 Encrypted"
                 enriched_users.append(u_copy)
-            _, live_arts = fetch_live_news("month", "all", "all", "")
+            # Lightweight news count from Supabase data_records (avoids fetching 6 RSS feeds on every Admin poll!)
+            news_cnt = 0
+            if USE_SUPABASE:
+                try:
+                    n_rows = sb_request("GET", "data_records?domain=eq.news&is_active=eq.true&select=id&limit=200")
+                    news_cnt = len(n_rows)
+                except Exception:
+                    news_cnt = 0
+            if not news_cnt:
+                try:
+                    _, live_arts = fetch_live_news("month", "all", "all", "")
+                    news_cnt = len(live_arts)
+                except Exception:
+                    news_cnt = 0
             self.send_json({
                 "status": "ok",
                 "storage": "supabase" if USE_SUPABASE else "ephemeral_sqlite",
                 "metrics": {
-                    "news_articles": len(live_arts),
+                    "news_articles": news_cnt,
                     "users_total": len(enriched_users),
                     "intake_total": len(subs),
                     "intake_pending": sum(1 for s in subs if s.get("status") == "PENDING_VERIFICATION"),
